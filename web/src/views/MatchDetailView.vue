@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { ReplayDetail, ReplayPlayer, ReplayBanItem, PlayerSearchItem, PlayerCombatBadge, ServerInfo } from '../types'
 import SubDetailsPopover from '../components/SubDetailsPopover.vue'
+import MatchAnalyticsTab from '../components/MatchAnalyticsTab.vue'
 import {
   formatDuration,
   formatDateRelative,
@@ -49,7 +50,7 @@ function getServerName(guildId: string | null | undefined): string {
 }
 const error = ref<string | null>(null)
 
-type ActiveTab = 'overview' | 'talents' | 'combat' | 'defense' | 'siege' | 'bm'
+type ActiveTab = 'overview' | 'analytics' | 'talents' | 'combat' | 'defense' | 'siege' | 'bm'
 const activeTab = ref<ActiveTab>('overview')
 
 // Target player/hero from URL query parameters
@@ -1117,6 +1118,12 @@ onUnmounted(() => {
           <span>Overview</span>
         </button>
         <button class="tab-btn"
+                :class="{ active: activeTab === 'analytics' }"
+                @click="activeTab = 'analytics'">
+          <span>📈</span>
+          <span>Team, XP &amp; Timeline</span>
+        </button>
+        <button class="tab-btn"
                 :class="{ active: activeTab === 'talents' }"
                 @click="activeTab = 'talents'">
           <span>🌳</span>
@@ -2124,6 +2131,18 @@ onUnmounted(() => {
             </tbody>
           </table>
         </div>
+      </div>
+
+      <!-- ============================================================== -->
+      <!-- TAB: TEAM COMPARISON, XP GRAPH & TIMELINE                      -->
+      <!-- ============================================================== -->
+      <div v-else-if="activeTab === 'analytics'"
+           class="tab-pane">
+        <MatchAnalyticsTab
+          :match="match"
+          :team0-players="team0Players"
+          :team1-players="team1Players"
+        />
       </div>
     </div>
 

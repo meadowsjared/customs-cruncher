@@ -260,6 +260,17 @@ export async function resolveOgMetadata(pathname: string, origin: string): Promi
       }
     }
 
+    // /maps
+    if (normalizedPath === '/maps') {
+      return {
+        title: 'Battlegrounds — Customs Cruncher',
+        description: 'Explore custom 5v5 win rates, side bias, average match length, and top heroes across every HotS battleground.',
+        url,
+        image: defaultImage,
+        themeColor: '#10b981',
+      }
+    }
+
     // /matches
     if (normalizedPath === '/matches') {
       return {

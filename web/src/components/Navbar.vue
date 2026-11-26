@@ -24,6 +24,10 @@ const isLeaderboard = computed(() => {
   return route.path.startsWith('/leaderboard')
 })
 
+const isMaps = computed(() => {
+  return route.path === '/maps' || route.path.startsWith('/maps/')
+})
+
 const sliderStyle = ref<{
   transform: string
   width: string
@@ -42,6 +46,8 @@ function updateSlider() {
     activeEl = navLinksRef.value.querySelector<HTMLElement>('.nav-matches')
   } else if (isLeaderboard.value) {
     activeEl = navLinksRef.value.querySelector<HTMLElement>('.nav-leaderboard')
+  } else if (isMaps.value) {
+    activeEl = navLinksRef.value.querySelector<HTMLElement>('.nav-maps')
   }
 
   if (activeEl) {
@@ -189,9 +195,10 @@ function handleBlur() {
         class="nav-links"
         :class="{
           'is-ready': isReady,
-          'has-active': isMatches || isLeaderboard,
+          'has-active': isMatches || isLeaderboard || isMaps,
           'is-matches': isMatches,
           'is-leaderboard': isLeaderboard,
+          'is-maps': isMaps,
         }"
       >
         <div
@@ -214,6 +221,14 @@ function handleBlur() {
         >
           <span>🏆</span>
           <span>Leaderboard</span>
+        </RouterLink>
+        <RouterLink
+          to="/maps"
+          class="nav-link nav-maps"
+          :class="{ 'is-active': isMaps }"
+        >
+          <span>🗺️</span>
+          <span>Maps</span>
         </RouterLink>
       </nav>
     </div>

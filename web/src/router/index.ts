@@ -4,6 +4,7 @@ import MatchDetailView from '../views/MatchDetailView.vue'
 import LeaderboardView from '../views/LeaderboardView.vue'
 import PlayerProfileView from '../views/PlayerProfileView.vue'
 import HeroProfileView from '../views/HeroProfileView.vue'
+import MapsView from '../views/MapsView.vue'
 import CrunchGateView from '../views/CrunchGateView.vue'
 
 const router = createRouter({
@@ -66,6 +67,11 @@ const router = createRouter({
       path: '/hero/:heroName',
       name: 'hero-profile',
       component: HeroProfileView,
+    },
+    {
+      path: '/maps',
+      name: 'maps',
+      component: MapsView,
     },
     {
       path: '/:pathMatch(.*)*',

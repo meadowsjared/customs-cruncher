@@ -5,6 +5,7 @@ import { sql } from '../store/db'
 import { getPlayerAggregatedStats, getPlayerMatchHistory } from '../store/playerStats'
 import { searchPlayers, getPlayerProfile } from '../store/playerProfile'
 import { getHeroProfile } from '../store/heroProfile'
+import { getBattlegroundStats } from '../store/mapStats'
 import { resolveOgMetadata, injectOgTags } from './ogTags'
 import {
   checkAdminGateSlug,
@@ -150,6 +151,13 @@ export function createServer(): http.Server {
       const isHead = req.method === 'HEAD'
       const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
       const pathname = urlObj.pathname
+
+      // GET /api/maps - Battleground analytics
+      if (pathname === '/api/maps') {
+        const maps = await getBattlegroundStats()
+        sendJson(res, 200, { maps })
+        return
+      }
 
       // Map images shortcut: /api/maps/:filename or /maps/:filename
       if (pathname.startsWith('/api/maps/') || pathname.startsWith('/maps/')) {
@@ -832,11 +840,22 @@ export function createServer(): http.Server {
         const outcomeParam = urlObj.searchParams.get('outcome') || undefined
         const heroSearchParam = urlObj.searchParams.get('heroSearch') || undefined
         const scopeLimitParam = parseInt(urlObj.searchParams.get('scopeLimit') || '0', 10) || 0
+        const guildIdParam = urlObj.searchParams.get('guild_id') || urlObj.searchParams.get('server') || undefined
+        const rawModeParam = urlObj.searchParams.get('mode')
+        const modeParam =
+          rawModeParam === 'standard' || rawModeParam === 'aram' || rawModeParam === 'quick_match'
+            ? rawModeParam
+            : undefined
         const rawAccounts = urlObj.searchParams.getAll('account')
         const accountList = rawAccounts
           .flatMap(val => val.split(','))
           .map(v => v.trim())
           .filter(Boolean)
+
+        const teammateSortParam = urlObj.searchParams.get('teammateSort')
+        const teammateAscParam = urlObj.searchParams.get('teammateAsc') === 'true'
+        const opponentSortParam = urlObj.searchParams.get('opponentSort')
+        const opponentAscParam = urlObj.searchParams.get('opponentAsc') === 'true'
 
         const profile = await getPlayerProfile(identifier, heroParam, {
           page,
@@ -845,6 +864,12 @@ export function createServer(): http.Server {
           heroSearch: heroSearchParam?.trim() || undefined,
           scopeLimit: scopeLimitParam > 0 ? scopeLimitParam : undefined,
           accounts: accountList.length > 0 ? accountList : undefined,
+          guildId: guildIdParam?.trim() || undefined,
+          mode: modeParam,
+          teammateSort: teammateSortParam === 'games' || teammateSortParam === 'wr' ? teammateSortParam : undefined,
+          teammateAsc: teammateAscParam,
+          opponentSort: opponentSortParam === 'games' || opponentSortParam === 'wr' ? opponentSortParam : undefined,
+          opponentAsc: opponentAscParam,
         })
 
         if (!profile) {
@@ -860,7 +885,12 @@ export function createServer(): http.Server {
       const heroMatch = pathname.match(/^\/api\/(?:hero|heroes)\/([^/]+)$/)
       if (heroMatch) {
         const heroName = decodeURIComponent(heroMatch[1])
-        const heroProfile = await getHeroProfile(heroName)
+        const rawMode = urlObj.searchParams.get('mode')
+        const mode =
+          rawMode === 'standard' || rawMode === 'aram' || rawMode === 'quick_match'
+            ? rawMode
+            : undefined
+        const heroProfile = await getHeroProfile(heroName, { mode })
 
         if (!heroProfile) {
           sendJson(res, 404, { error: 'Hero not found' })

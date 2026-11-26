@@ -39,6 +39,21 @@ const showSearchDropdown = ref(false)
 // In-page filters
 const playerFilter = ref('')
 const outcomeFilter = ref<'all' | 'win' | 'loss'>('all')
+const selectedMode = ref<'' | 'standard' | 'aram' | 'quick_match'>('')
+
+const HERO_MODE_OPTIONS: Array<{ id: '' | 'standard' | 'aram' | 'quick_match'; label: string }> = [
+  { id: '', label: 'All Modes' },
+  { id: 'standard', label: 'Standard' },
+  { id: 'aram', label: 'ARAM' },
+  { id: 'quick_match', label: 'Quick Match' },
+]
+
+function onModeSelect(mode: '' | 'standard' | 'aram' | 'quick_match') {
+  if (selectedMode.value === mode) return
+  const query: Record<string, string> = {}
+  if (mode) query.mode = mode
+  router.replace({ path: route.path, query })
+}
 
 // Tooltip State
 interface ActiveTooltipState {
@@ -139,7 +154,13 @@ async function fetchHeroProfile(heroName: string) {
   error.value = null
 
   try {
-    const res = await fetch(`/api/hero/${encodeURIComponent(heroName)}`)
+    const params = new URLSearchParams()
+    if (selectedMode.value) {
+      params.set('mode', selectedMode.value)
+    }
+    const qs = params.toString()
+    const url = `/api/hero/${encodeURIComponent(heroName)}${qs ? `?${qs}` : ''}`
+    const res = await fetch(url)
     if (!res.ok) {
       if (res.status === 404) {
         error.value = `Hero "${heroName}" not found in customs match records.`
@@ -238,8 +259,11 @@ const filteredMatches = computed<HeroProfileMatch[]>(() => {
 })
 
 watch(
-  () => route.params.heroName,
-  newHero => {
+  [() => route.params.heroName, () => route.query.mode],
+  ([newHero, newMode]) => {
+    const raw = typeof newMode === 'string' ? newMode : ''
+    selectedMode.value =
+      raw === 'standard' || raw === 'aram' || raw === 'quick_match' ? raw : ''
     if (typeof newHero === 'string') {
       fetchHeroProfile(newHero)
     }
@@ -439,9 +463,31 @@ onUnmounted(() => {
               <h1 class="player-display-name">
                 {{ resolveHeroName(heroData.hero.canonicalName) }}
               </h1>
-              <p class="hero-scope-badge">
-                All Customs Matches Across All Players
-              </p>
+              <div class="hero-scope-row">
+                <span class="hero-scope-badge">
+                  {{
+                    selectedMode === 'aram'
+                      ? 'ARAM Matches Across All Players'
+                      : selectedMode === 'standard'
+                        ? 'Standard 5v5 Customs Across All Players'
+                        : selectedMode === 'quick_match'
+                          ? 'Quick Match Across All Players'
+                          : 'All Modes Across All Players'
+                  }}
+                </span>
+                <div class="hero-mode-pills">
+                  <button
+                    v-for="m in HERO_MODE_OPTIONS"
+                    :key="m.id || 'all'"
+                    type="button"
+                    class="hero-mode-btn"
+                    :class="{ active: selectedMode === m.id }"
+                    @click="onModeSelect(m.id)"
+                  >
+                    {{ m.label }}
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -892,13 +938,52 @@ onUnmounted(() => {
   line-height: 1.2;
 }
 
+.hero-scope-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.35rem;
+}
+
 .hero-scope-badge {
-  margin: 0.35rem 0 0 0;
+  margin: 0;
   font-size: 0.85rem;
   color: var(--primary-accent);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
+}
+
+.hero-mode-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 8px;
+  padding: 3px;
+  width: fit-content;
+}
+
+.hero-mode-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 0.28rem 0.65rem;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.hero-mode-btn:hover {
+  color: #e2e8f0;
+}
+
+.hero-mode-btn.active {
+  background: rgba(56, 189, 248, 0.2);
+  color: #38bdf8;
 }
 
 .profile-stat-pills {

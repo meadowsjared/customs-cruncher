@@ -91,12 +91,29 @@ interface RawHeroMatchRow {
   account_owner_row_id: number | null
 }
 
-export async function getHeroProfile(heroQuery: string): Promise<HeroProfileResult | null> {
+const ARAM_MAPS = ['Silver City', 'Lost Cavern', 'Braxis Outpost', 'Industrial District']
+
+export type HeroGameModeFilter = 'standard' | 'aram' | 'quick_match'
+
+export async function getHeroProfile(
+  heroQuery: string,
+  options?: { mode?: HeroGameModeFilter }
+): Promise<HeroProfileResult | null> {
   const trimmed = heroQuery.trim()
   if (!trimmed) return null
 
   const normalized = trimmed.toLowerCase().replace(/[^a-z0-9]/g, '')
   if (!normalized) return null
+
+  const mode = options?.mode
+  const modeCondition =
+    mode === 'aram'
+      ? sql`AND (s.mode IN (50031, 50101) OR s.map = ANY(${ARAM_MAPS})) AND (s.mode = -1 OR r.guild_id IS NOT NULL)`
+      : mode === 'standard'
+        ? sql`AND s.mode = -1 AND NOT (s.map = ANY(${ARAM_MAPS}))`
+        : mode === 'quick_match'
+          ? sql`AND s.mode = 50021 AND r.guild_id IS NOT NULL`
+          : sql`AND (s.mode = -1 OR r.guild_id IS NOT NULL)`
 
   const matches = await sql<RawHeroMatchRow[]>`
     SELECT s.replay_id, s.date, s.map, s.hero, s.win,
@@ -159,12 +176,32 @@ export async function getHeroProfile(heroQuery: string): Promise<HeroProfileResu
       AND sub.original_discord_id IS NOT NULL
       AND sub.original_discord_id <> sub.substitute_discord_id
     WHERE REGEXP_REPLACE(LOWER(s.hero), '[^a-z0-9]', '', 'g') = ${normalized}
-      AND (s.mode = -1 OR r.guild_id IS NOT NULL)
+      ${modeCondition}
     ORDER BY s.date DESC
     LIMIT 200
   `
 
   if (!matches || matches.length === 0) {
+    if (mode) {
+      return {
+        hero: {
+          hero: trimmed,
+          canonicalName: trimmed,
+          totalMatches: 0,
+          wins: 0,
+          losses: 0,
+          winRatePct: 0,
+          overallKda: 0,
+          avgHeroDamage: 0,
+          avgSiegeDamage: 0,
+          avgHealing: 0,
+          avgDamageTaken: 0,
+          avgXp: 0,
+          topPlayers: [],
+        },
+        matches: [],
+      }
+    }
     return null
   }
 

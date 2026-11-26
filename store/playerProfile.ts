@@ -111,6 +111,12 @@ export interface PlayerProfileOptions {
   heroSearch?: string
   scopeLimit?: number
   accounts?: string[]
+  guildId?: string
+  mode?: 'standard' | 'aram' | 'quick_match'
+  teammateSort?: 'games' | 'wr'
+  teammateAsc?: boolean
+  opponentSort?: 'games' | 'wr'
+  opponentAsc?: boolean
 }
 
 export interface PlayerMmrHistoryPoint {
@@ -130,6 +136,26 @@ export interface PlayerAccountOption {
   games: number
 }
 
+export interface PlayerMapStat {
+  map: string
+  games: number
+  wins: number
+  losses: number
+  winRatePct: number
+  avgKda: number
+  avgLength: number
+}
+
+export interface PlayerRelationStat {
+  name: string
+  battleTag: string
+  rowId: number | null
+  games: number
+  wins: number
+  losses: number
+  winRatePct: number
+}
+
 export interface PlayerProfileResult {
   player: PlayerProfileSummary
   matches: PlayerProfileMatch[]
@@ -138,6 +164,9 @@ export interface PlayerProfileResult {
   availableAccounts?: PlayerAccountOption[]
   mmrHistory?: PlayerMmrHistoryPoint[]
   aramMmrHistory?: PlayerMmrHistoryPoint[]
+  mapStats?: PlayerMapStat[]
+  teammates?: PlayerRelationStat[]
+  opponents?: PlayerRelationStat[]
 }
 
 interface HotsAccountLookupRow {
@@ -288,6 +317,9 @@ export async function getPlayerProfile(
   const requestedAccounts = Array.from(
     new Set((options?.accounts ?? []).map(a => a.trim().toLowerCase()).filter(Boolean))
   )
+  const MODE_ARAM_MAPS = ['Silver City', 'Lost Cavern', 'Braxis Outpost', 'Industrial District']
+  const guildId = options?.guildId?.trim() || null
+  const mode = options?.mode
   const discordId = primaryAccount.discord_id
 
   const buildOwnershipCondition = (includeAccountFilter: boolean) => sql`
@@ -299,6 +331,16 @@ export async function getPlayerProfile(
       )
     )
     ${includeAccountFilter && requestedAccounts.length > 0 ? sql`AND LOWER(s.hots_battle_tag) IN ${sql(requestedAccounts)}` : sql``}
+    ${guildId === 'unassigned' ? sql`AND r.guild_id IS NULL` : guildId ? sql`AND r.guild_id = ${guildId}` : sql``}
+    ${
+      mode === 'aram'
+        ? sql`AND (s.mode IN (50031, 50101) OR s.map = ANY(${MODE_ARAM_MAPS}))`
+        : mode === 'standard'
+          ? sql`AND s.mode = -1 AND NOT (s.map = ANY(${MODE_ARAM_MAPS}))`
+          : mode === 'quick_match'
+            ? sql`AND s.mode = 50021 AND r.guild_id IS NOT NULL`
+            : sql``
+    }
   `
 
   const page = Math.max(1, options?.page ?? 1)
@@ -441,6 +483,175 @@ export async function getPlayerProfile(
   const highestWinRateHeroes = [...eligibleForWinrate]
     .sort((a, b) => b.winRatePct - a.winRatePct || b.games - a.games)
     .slice(0, 5)
+
+  // Map Win-Rate Breakdown + Teammates / Rivals within active scope & filters
+  const [mapStatsRows, relationRows] = await Promise.all([
+    sql<Array<{
+      map: string
+      games: number
+      wins: number
+      avg_kda: number
+      avg_length: number
+    }>>`
+      WITH scoped_matches AS (
+        SELECT s.*
+        FROM mv_replay_player_stats s
+        JOIN replays r ON r.id = s.replay_id
+        LEFT JOIN LATERAL (
+          SELECT a.substitute_discord_id
+          FROM account_substitutions a
+          WHERE a.replay_id = s.replay_id
+            AND LOWER(a.hots_battle_tag) = LOWER(s.hots_battle_tag)
+          ORDER BY a.id DESC
+          LIMIT 1
+        ) sub ON TRUE
+        WHERE (s.mode = -1 OR r.guild_id IS NOT NULL)
+          AND ${buildOwnershipCondition(true)}
+        ORDER BY s.date DESC
+        LIMIT ${scopeLimit}
+      ),
+      filtered_matches AS (
+        SELECT *
+        FROM scoped_matches
+        WHERE 1=1
+          ${normHero ? sql`AND REGEXP_REPLACE(LOWER(hero), '[^a-z0-9]', '', 'g') = ${normHero}` : sql``}
+          ${heroSearchClean ? sql`AND REGEXP_REPLACE(LOWER(hero), '[^a-z0-9]', '', 'g') LIKE ${'%' + heroSearchClean + '%'}` : sql``}
+          ${outcome === 'win' ? sql`AND win = true` : outcome === 'loss' ? sql`AND win = false` : sql``}
+      )
+      SELECT
+        map,
+        COUNT(*)::int AS games,
+        SUM(CASE WHEN win THEN 1 ELSE 0 END)::int AS wins,
+        ROUND(AVG(kda)::numeric, 2)::double precision AS avg_kda,
+        ROUND(AVG(length)::numeric, 0)::int AS avg_length
+      FROM filtered_matches
+      GROUP BY map
+      ORDER BY COUNT(*) DESC, SUM(CASE WHEN win THEN 1 ELSE 0 END) DESC
+    `,
+    sql<Array<{
+      is_teammate: boolean
+      name: string
+      battle_tag: string
+      row_id: number | null
+      games: number
+      wins: number
+    }>>`
+      WITH scoped_matches AS (
+        SELECT s.*
+        FROM mv_replay_player_stats s
+        JOIN replays r ON r.id = s.replay_id
+        LEFT JOIN LATERAL (
+          SELECT a.substitute_discord_id
+          FROM account_substitutions a
+          WHERE a.replay_id = s.replay_id
+            AND LOWER(a.hots_battle_tag) = LOWER(s.hots_battle_tag)
+          ORDER BY a.id DESC
+          LIMIT 1
+        ) sub ON TRUE
+        WHERE (s.mode = -1 OR r.guild_id IS NOT NULL)
+          AND ${buildOwnershipCondition(true)}
+        ORDER BY s.date DESC
+        LIMIT ${scopeLimit}
+      ),
+      filtered_matches AS (
+        SELECT *
+        FROM scoped_matches
+        WHERE 1=1
+          ${normHero ? sql`AND REGEXP_REPLACE(LOWER(hero), '[^a-z0-9]', '', 'g') = ${normHero}` : sql``}
+          ${heroSearchClean ? sql`AND REGEXP_REPLACE(LOWER(hero), '[^a-z0-9]', '', 'g') LIKE ${'%' + heroSearchClean + '%'}` : sql``}
+          ${outcome === 'win' ? sql`AND win = true` : outcome === 'loss' ? sql`AND win = false` : sql``}
+      )
+      SELECT
+        (other.win = f.win) AS is_teammate,
+        COALESCE(
+          MAX(CASE WHEN ha.is_primary THEN split_part(ha.hots_battle_tag, '#', 1) END),
+          MAX(split_part(ha.hots_battle_tag, '#', 1)),
+          MAX(other.player_name)
+        ) AS name,
+        COALESCE(
+          MAX(CASE WHEN ha.is_primary THEN ha.hots_battle_tag END),
+          MAX(ha.hots_battle_tag),
+          MAX(other.hots_battle_tag)
+        ) AS battle_tag,
+        COALESCE(
+          MAX(CASE WHEN ha.is_primary THEN ha.id END),
+          MIN(ha.id)
+        )::int AS row_id,
+        COUNT(DISTINCT f.replay_id)::int AS games,
+        SUM(CASE WHEN f.win THEN 1 ELSE 0 END)::int AS wins
+      FROM filtered_matches f
+      JOIN mv_replay_player_stats other
+        ON other.replay_id = f.replay_id
+       AND LOWER(other.hots_battle_tag) <> LOWER(f.hots_battle_tag)
+      LEFT JOIN hots_accounts ha
+        ON LOWER(ha.hots_battle_tag) = LOWER(other.hots_battle_tag)
+       AND ha.owner_discord_id IS NULL
+      WHERE COALESCE(ha.discord_id, 'toon_' || other.toon_handle) <> COALESCE(${primaryAccount.discord_id ?? null}, 'toon_' || f.toon_handle)
+      GROUP BY
+        (other.win = f.win),
+        COALESCE('discord_' || ha.discord_id, 'toon_' || other.toon_handle)
+      HAVING COUNT(DISTINCT f.replay_id) >= 2
+      ORDER BY COUNT(DISTINCT f.replay_id) DESC, SUM(CASE WHEN f.win THEN 1 ELSE 0 END) DESC
+    `,
+  ])
+
+  const mapStats: PlayerMapStat[] = mapStatsRows.map((r) => {
+    const g = Number(r.games) || 0
+    const w = Number(r.wins) || 0
+    return {
+      map: r.map,
+      games: g,
+      wins: w,
+      losses: g - w,
+      winRatePct: g > 0 ? Number(((w / g) * 100).toFixed(1)) : 0,
+      avgKda: Number(r.avg_kda) || 0,
+      avgLength: Number(r.avg_length) || 0,
+    }
+  })
+
+  const allAllies: PlayerRelationStat[] = []
+  const allOpponents: PlayerRelationStat[] = []
+  for (const r of relationRows) {
+    const g = Number(r.games) || 0
+    const w = Number(r.wins) || 0
+    const item: PlayerRelationStat = {
+      name: r.name,
+      battleTag: r.battle_tag,
+      rowId: r.row_id != null ? Number(r.row_id) : null,
+      games: g,
+      wins: w,
+      losses: g - w,
+      winRatePct: g > 0 ? Number(((w / g) * 100).toFixed(1)) : 0,
+    }
+    if (r.is_teammate) {
+      allAllies.push(item)
+    } else {
+      allOpponents.push(item)
+    }
+  }
+
+  function sortRelations(
+    list: PlayerRelationStat[],
+    sortKey: 'games' | 'wr',
+    asc: boolean
+  ): PlayerRelationStat[] {
+    const dir = asc ? 1 : -1
+    let pool = list
+    if (sortKey === 'wr') {
+      const min3 = list.filter(i => i.games >= 3)
+      if (min3.length >= 3) pool = min3
+    }
+    return [...pool]
+      .sort((a, b) => {
+        const primary = sortKey === 'wr' ? a.winRatePct - b.winRatePct : a.games - b.games
+        if (primary !== 0) return primary * dir
+        return sortKey === 'wr' ? b.games - a.games : b.winRatePct - a.winRatePct
+      })
+      .slice(0, 15)
+  }
+
+  const teammates = sortRelations(allAllies, options?.teammateSort ?? 'wr', options?.teammateAsc ?? false)
+  const opponents = sortRelations(allOpponents, options?.opponentSort ?? 'wr', options?.opponentAsc ?? false)
 
   const availableAccounts = await sql<PlayerAccountOption[]>`
     WITH scoped_matches AS (
@@ -781,6 +992,9 @@ export async function getPlayerProfile(
     availableAccounts,
     mmrHistory,
     aramMmrHistory,
+    mapStats,
+    teammates,
+    opponents,
   }
 }
 

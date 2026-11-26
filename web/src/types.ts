@@ -136,11 +136,28 @@ export interface TeamStats {
   takedowns: number
   stats?: {
     KDA?: number
+    PPK?: number
+    aces?: number
+    wipes?: number
     totals?: {
       HeroDamage?: number
       SiegeDamage?: number
       Healing?: number
+      SelfHealing?: number
       DamageTaken?: number
+      MinionDamage?: number
+      CreepDamage?: number
+      TimeSpentDead?: number
+      avgTimeSpentDead?: number
+      timeDeadPct?: number
+      TimeCCdEnemyHeroes?: number
+      TimeStunningEnemyHeroes?: number
+      TimeRootingEnemyHeroes?: number
+      TimeSilencingEnemyHeroes?: number
+      TeamfightHeroDamage?: number
+      TeamfightDamageTaken?: number
+      TeamfightHealingDone?: number
+      ProtectionGivenToAllies?: number
     }
     timeTo10?: number
     timeTo20?: number
@@ -183,6 +200,65 @@ export interface PlayerCombatBadge {
   tooltip: string
 }
 
+export interface ReplayXpSnapshot {
+  loop: number
+  team: number
+  time: number
+  teamLevel: number
+  theoreticalMinionXP?: number
+  breakdown: {
+    HeroXP: number
+    CreepXP: number
+    MinionXP: number
+    TrickleXP: number
+    StructureXP: number
+    GameTime?: number
+    PreviousGameTime?: number
+  }
+}
+
+export interface ReplayLevelTimeEntry {
+  loop: number
+  team: string | number
+  time: number
+  level: number
+}
+
+export interface ReplayLevelAdvSegment {
+  start: number
+  end: number
+  length: number
+  levelDiff: number
+}
+
+export interface ReplayStructureEntry {
+  x?: number
+  y?: number
+  tag?: number
+  name: string
+  team: number
+  type: string
+  destroyed?: number
+  destroyedLoop?: number
+}
+
+export interface ReplayMercUnit {
+  loop: number
+  team: number
+  time: number
+  type: string
+  duration?: number
+}
+
+export interface ReplayObjectiveEvent {
+  x?: number
+  y?: number
+  team: number
+  time: number
+  player?: string
+  success?: boolean
+}
+
 export interface ReplayDetail {
   id: number
   date: string
@@ -208,6 +284,12 @@ export interface ReplayDetail {
   bans?: Record<string, ReplayBanItem[]>
   picks?: ReplayPicks
   takedowns?: ReplayTakedown[]
+  xp_breakdown?: ReplayXpSnapshot[] | Record<string, ReplayXpSnapshot>
+  level_times?: Record<string, Record<string, ReplayLevelTimeEntry>>
+  level_adv_timeline?: ReplayLevelAdvSegment[]
+  mercs?: { units?: Record<string, ReplayMercUnit> }
+  structures?: Record<string, ReplayStructureEntry>
+  objective?: Record<string, { count?: number; events?: ReplayObjectiveEvent[] }>
 }
 
 export interface LeaderboardPlayer {
@@ -377,6 +459,26 @@ export interface PlayerAccountOption {
   games: number
 }
 
+export interface PlayerMapStat {
+  map: string
+  games: number
+  wins: number
+  losses: number
+  winRatePct: number
+  avgKda: number
+  avgLength: number
+}
+
+export interface PlayerRelationStat {
+  name: string
+  battleTag: string
+  rowId: number | null
+  games: number
+  wins: number
+  losses: number
+  winRatePct: number
+}
+
 export interface PlayerProfileData {
   player: PlayerProfileSummary
   matches: PlayerProfileMatch[]
@@ -385,6 +487,32 @@ export interface PlayerProfileData {
   availableAccounts?: PlayerAccountOption[]
   mmrHistory?: PlayerMmrHistoryPoint[]
   aramMmrHistory?: PlayerMmrHistoryPoint[]
+  mapStats?: PlayerMapStat[]
+  teammates?: PlayerRelationStat[]
+  opponents?: PlayerRelationStat[]
+}
+
+export interface MapHeroStat {
+  hero: string
+  games: number
+  wins: number
+  winRatePct: number
+}
+
+export interface BattlegroundStat {
+  map: string
+  games: number
+  avgLength: number
+  team0Wins: number
+  team1Wins: number
+  team0WinRatePct: number
+  firstObjectiveGames: number
+  firstObjectiveWinRatePct: number | null
+  firstFortGames: number
+  firstFortWinRatePct: number | null
+  avgTakedowns: number
+  topHeroes: MapHeroStat[]
+  highestWinRateHeroes: MapHeroStat[]
 }
 
 export interface HeroProfileTopPlayer {

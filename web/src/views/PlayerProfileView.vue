@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import MmrTrendGraph from '../components/MmrTrendGraph.vue'
 import RoleBadge from '../components/RoleBadge.vue'
 import SubDetailsPopover from '../components/SubDetailsPopover.vue'
+import PlayerInsightsSection from '../components/PlayerInsightsSection.vue'
 import {
   PlayerProfileData,
   PlayerProfileMatch,
@@ -379,6 +380,27 @@ function hideBrokenImage(event: Event) {
   }
 }
 
+const teammateSort = ref<'games' | 'wr'>('wr')
+const teammateAsc = ref(false)
+const opponentSort = ref<'games' | 'wr'>('wr')
+const opponentAsc = ref(false)
+const selectedServer = ref('')
+const selectedMode = ref<'' | 'standard' | 'aram' | 'quick_match'>('')
+
+function onRelationSortChange(payload: { section: 'ally' | 'opp'; sort: 'games' | 'wr'; asc: boolean }) {
+  if (payload.section === 'ally') {
+    teammateSort.value = payload.sort
+    teammateAsc.value = payload.asc
+  } else {
+    opponentSort.value = payload.sort
+    opponentAsc.value = payload.asc
+  }
+  const id = typeof route.params.identifier === 'string' ? route.params.identifier : ''
+  if (id) {
+    fetchPlayerProfile(id, true)
+  }
+}
+
 let lastFetchedId = ''
 let lastFetchedHeroName = ''
 let lastFetchedHeroFilter = ''
@@ -386,6 +408,8 @@ let lastFetchedAccount = ''
 let lastFetchedOutcome = 'all'
 let lastFetchedLimit = 0
 let lastFetchedCustomLimit: number | null = null
+let lastFetchedServer = ''
+let lastFetchedMode = ''
 
 async function fetchPlayerProfile(identifier: string, isPageOnly = false) {
   if (isPageOnly) {
@@ -415,6 +439,16 @@ async function fetchPlayerProfile(identifier: string, isPageOnly = false) {
     if (effectiveLimit.value > 0) {
       params.set('scopeLimit', String(effectiveLimit.value))
     }
+    if (selectedServer.value) {
+      params.set('guild_id', selectedServer.value)
+    }
+    if (selectedMode.value) {
+      params.set('mode', selectedMode.value)
+    }
+    params.set('teammateSort', teammateSort.value)
+    params.set('teammateAsc', String(teammateAsc.value))
+    params.set('opponentSort', opponentSort.value)
+    params.set('opponentAsc', String(opponentAsc.value))
 
     const url = `/api/player/${encodeURIComponent(identifier)}?${params.toString()}`
     const res = await fetch(url)
@@ -444,6 +478,8 @@ async function fetchPlayerProfile(identifier: string, isPageOnly = false) {
     lastFetchedAccount = selectedAccounts.value.join(',')
     lastFetchedOutcome = outcomeFilter.value
     lastFetchedLimit = limitFilter.value
+    lastFetchedServer = selectedServer.value
+    lastFetchedMode = selectedMode.value
     lastFetchedCustomLimit = customLimit.value
 
     if (data.player.rowId && String(data.player.rowId) !== route.params.identifier) {
@@ -522,7 +558,7 @@ const activeHeroParam = computed<string>(() => {
 })
 
 function updateUrl(
-  params: { page?: number; hero?: string; accounts?: string[]; outcome?: 'all' | 'win' | 'loss'; limit?: number; customLimit?: number | null },
+  params: { page?: number; hero?: string; accounts?: string[]; outcome?: 'all' | 'win' | 'loss'; limit?: number; customLimit?: number | null; server?: string; mode?: '' | 'standard' | 'aram' | 'quick_match' },
   replace: boolean = false
 ) {
   const query: Record<string, string> = {}
@@ -532,6 +568,8 @@ function updateUrl(
   const targetOutcome = params.outcome !== undefined ? params.outcome : outcomeFilter.value
   const targetLimit = params.limit !== undefined ? params.limit : limitFilter.value
   const targetCustomLimit = params.customLimit !== undefined ? params.customLimit : customLimit.value
+  const targetServer = params.server !== undefined ? params.server : selectedServer.value
+  const targetMode = params.mode !== undefined ? params.mode : selectedMode.value
 
   if (targetPage > 1) {
     query.page = String(targetPage)
@@ -551,6 +589,12 @@ function updateUrl(
       query.customLimit = String(targetCustomLimit)
     }
   }
+  if (targetServer) {
+    query.server = targetServer
+  }
+  if (targetMode) {
+    query.mode = targetMode
+  }
 
   const currentQ = route.query
   const isSame =
@@ -559,7 +603,9 @@ function updateUrl(
     (currentQ.account || '') === (query.account || '') &&
     (currentQ.outcome || 'all') === (query.outcome || 'all') &&
     (currentQ.limit || '0') === (query.limit || '0') &&
-    (currentQ.customLimit || '') === (query.customLimit || '')
+    (currentQ.customLimit || '') === (query.customLimit || '') &&
+    (currentQ.server || '') === (query.server || '') &&
+    (currentQ.mode || '') === (query.mode || '')
 
   if (isSame) {
     const id = typeof route.params.identifier === 'string' ? route.params.identifier : ''
@@ -578,6 +624,14 @@ function updateUrl(
 
 function onScopeChange() {
   updateUrl({ page: 1, limit: limitFilter.value }, false)
+}
+
+function onServerChange() {
+  updateUrl({ page: 1, server: selectedServer.value }, false)
+}
+
+function onModeChange() {
+  updateUrl({ page: 1, mode: selectedMode.value }, false)
 }
 
 function toggleAccountFilter(tag: string) {
@@ -916,6 +970,10 @@ watch(
     const targetLimit = !isNaN(qLimit) ? qLimit : 0
     const qCustomLimit = parseInt(String(newQuery.customLimit || '0'), 10)
     const targetCustomLimit: number | null = !isNaN(qCustomLimit) && qCustomLimit > 0 ? qCustomLimit : null
+    const targetServer = typeof newQuery.server === 'string' ? newQuery.server : ''
+    const rawMode = typeof newQuery.mode === 'string' ? newQuery.mode : ''
+    const targetMode: '' | 'standard' | 'aram' | 'quick_match' =
+      rawMode === 'standard' || rawMode === 'aram' || rawMode === 'quick_match' ? rawMode : ''
 
     const isPageOnly =
       profileData.value !== null &&
@@ -925,6 +983,8 @@ watch(
       lastFetchedAccount === targetAccountsKey &&
       lastFetchedOutcome === targetOutcome &&
       lastFetchedLimit === targetLimit &&
+      lastFetchedServer === targetServer &&
+      lastFetchedMode === targetMode &&
       (targetLimit !== -1 || lastFetchedCustomLimit === targetCustomLimit) &&
       targetPage !== page.value
 
@@ -933,6 +993,8 @@ watch(
     selectedAccounts.value = targetAccounts
     outcomeFilter.value = targetOutcome
     limitFilter.value = targetLimit
+    selectedServer.value = targetServer
+    selectedMode.value = targetMode
     if (targetLimit === -1) {
       customLimit.value = targetCustomLimit
     }
@@ -1262,6 +1324,31 @@ onUnmounted(() => {
                      @input="onCustomLimitInput" />
             </div>
 
+            <div v-if="servers.length > 0"
+                 class="filter-group">
+              <label>Server:</label>
+              <select v-model="selectedServer"
+                      class="filter-limit-select"
+                      @change="onServerChange">
+                <option value="">All Servers</option>
+                <option v-for="s in servers"
+                        :key="s.id"
+                        :value="s.id">{{ s.name }}</option>
+              </select>
+            </div>
+
+            <div class="filter-group">
+              <label>Mode:</label>
+              <select v-model="selectedMode"
+                      class="filter-limit-select"
+                      @change="onModeChange">
+                <option value="">All Modes</option>
+                <option value="standard">Standard</option>
+                <option value="aram">ARAM</option>
+                <option value="quick_match">Quick Match</option>
+              </select>
+            </div>
+
             <div v-if="accountOptions.length > 1 || selectedAccounts.length > 0"
                  class="filter-group account-multiselect">
               <label>Account:</label>
@@ -1550,6 +1637,31 @@ onUnmounted(() => {
                      @input="onCustomLimitInput" />
             </div>
 
+            <div v-if="servers.length > 0"
+                 class="filter-group">
+              <label>Server:</label>
+              <select v-model="selectedServer"
+                      class="filter-limit-select"
+                      @change="onServerChange">
+                <option value="">All Servers</option>
+                <option v-for="s in servers"
+                        :key="s.id"
+                        :value="s.id">{{ s.name }}</option>
+              </select>
+            </div>
+
+            <div class="filter-group">
+              <label>Mode:</label>
+              <select v-model="selectedMode"
+                      class="filter-limit-select"
+                      @change="onModeChange">
+                <option value="">All Modes</option>
+                <option value="standard">Standard</option>
+                <option value="aram">ARAM</option>
+                <option value="quick_match">Quick Match</option>
+              </select>
+            </div>
+
             <div v-if="accountOptions.length > 1 || selectedAccounts.length > 0"
                  class="filter-group account-multiselect">
               <label>Account:</label>
@@ -1619,6 +1731,18 @@ onUnmounted(() => {
           </div>
         </div>
       </div>
+
+      <!-- Map Win Rates, Top Teammates & Top Rivals -->
+      <PlayerInsightsSection
+        :map-stats="profileData.mapStats"
+        :teammates="profileData.teammates"
+        :opponents="profileData.opponents"
+        :teammate-sort="teammateSort"
+        :teammate-asc="teammateAsc"
+        :opponent-sort="opponentSort"
+        :opponent-asc="opponentAsc"
+        @update:relation-sort="onRelationSortChange"
+      />
 
       <!-- Match History List Section -->
       <div class="profile-matches-section card">
