@@ -10,6 +10,11 @@ psql "$DATABASE_URL_DEV"
 # or production:
 psql "$DATABASE_URL_PROD"
 
+# add this to the end of any query to pipe it to a command
+SELECT COUNT(*) FROM players; \g | less
+# or run this to run it externally and pipe it to less:
+psql -d my_app_prod -c "SELECT COUNT(*) FROM players;" | less
+
 # Show all tables:
 \dt
 
