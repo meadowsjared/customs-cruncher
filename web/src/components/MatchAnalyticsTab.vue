@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { getMinimapConfig, getMinimapImageUrl } from '../utils/hots'
 import type {
   ReplayDetail,
   ReplayPlayer,
@@ -18,6 +19,9 @@ const props = defineProps<Props>()
 const xpChartMode = ref<'total' | 'diff'>('total')
 const hoveredXpIndex = ref<number | null>(null)
 const timelineFilter = ref<'all' | 'kills' | 'levels' | 'structures' | 'mercs' | 'objectives'>('all')
+const mapScrubTime = ref<number | null>(null)
+const hoveredMapKillId = ref<string | null>(null)
+const hoveredMapStructId = ref<string | null>(null)
 
 const TIMELINE_FILTERS: Array<{ id: 'all' | 'kills' | 'levels' | 'structures' | 'mercs' | 'objectives'; label: string }> = [
   { id: 'all', label: 'All' },
@@ -486,6 +490,197 @@ const filteredTimelineEvents = computed(() => {
   if (timelineFilter.value === 'all') return allTimelineEvents.value
   return allTimelineEvents.value.filter(e => e.category === timelineFilter.value)
 })
+
+// Kill / Death & Structure Map Overlay
+const effectiveScrubTime = computed(() => {
+  if (mapScrubTime.value != null) return mapScrubTime.value
+  return props.match.length || 0
+})
+
+interface MapStructureDot {
+  id: string
+  x: number
+  y: number
+  team: number
+  name: string
+  isMajor: boolean
+  destroyedAt: number | null
+}
+
+interface MapKillDot {
+  id: string
+  x: number
+  y: number
+  time: number
+  killerTeam: number
+  label: string
+}
+
+const mapOverlayData = computed(() => {
+  const rawStructs = props.match.structures || {}
+  const structs: MapStructureDot[] = []
+  for (const [key, st] of Object.entries(rawStructs)) {
+    if (!st || typeof st.x !== 'number' || typeof st.y !== 'number') continue
+    const isMajor = /Core|Keep|Fort/i.test(st.name) && !/Tower|Well/i.test(st.name)
+    structs.push({
+      id: key,
+      x: st.x,
+      y: st.y,
+      team: st.team,
+      name: st.name,
+      isMajor,
+      destroyedAt: typeof st.destroyed === 'number' ? st.destroyed : null,
+    })
+  }
+
+  const kills: MapKillDot[] = []
+  const tds = props.match.takedowns || []
+  tds.forEach((td, idx) => {
+    if (typeof td.x !== 'number' || typeof td.y !== 'number') return
+    const victimPlayer = playerByToon.value.get(td.victim?.player)
+    const killerPlayer = td.killer?.player ? playerByToon.value.get(td.killer.player) : undefined
+    const killerTeam = killerPlayer ? killerPlayer.team : victimPlayer ? (victimPlayer.team === 0 ? 1 : 0) : -1
+    const killerName = killerPlayer ? killerPlayer.name : td.killer?.hero || 'Tower/Minion'
+    const victimName = victimPlayer ? `${victimPlayer.name} (${td.victim?.hero || victimPlayer.hero})` : td.victim?.hero || 'Hero'
+    kills.push({
+      id: `mk-${idx}`,
+      x: td.x / 4096,
+      y: td.y / 4096,
+      time: td.time,
+      killerTeam,
+      label: `${formatClock(td.time)} • ${killerName} → ${victimName}`,
+    })
+  })
+
+  const imgSize = minimapImgSize.value
+  const cfg = getMinimapConfig(props.match.map)
+  if (cfg && imgSize) {
+    const boxX = 8
+    const boxY = 8
+    const boxW = 464
+    const boxH = 264
+    const scale = Math.min(boxW / imgSize.w, boxH / imgSize.h)
+    const drawW = imgSize.w * scale
+    const drawH = imgSize.h * scale
+    const drawX = boxX + (boxW - drawW) / 2
+    const drawY = boxY + (boxH - drawH) / 2
+    return {
+      hasData: structs.length > 0 || kills.length > 0,
+      structs,
+      kills,
+      minX: cfg.minX,
+      maxX: cfg.maxX,
+      minY: cfg.minY,
+      maxY: cfg.maxY,
+      drawX,
+      drawY,
+      drawW,
+      drawH,
+    }
+  }
+
+  const allPts = [
+    ...structs.map(s => ({ x: s.x, y: s.y })),
+    ...kills.map(k => ({ x: k.x, y: k.y })),
+  ]
+  if (allPts.length === 0) {
+    return {
+      hasData: false,
+      structs: [],
+      kills: [],
+      minX: 0,
+      maxX: 256,
+      minY: 0,
+      maxY: 256,
+      drawX: 16,
+      drawY: 16,
+      drawW: 448,
+      drawH: 248,
+    }
+  }
+
+  let minX = Infinity
+  let maxX = -Infinity
+  let minY = Infinity
+  let maxY = -Infinity
+  for (const p of allPts) {
+    if (p.x < minX) minX = p.x
+    if (p.x > maxX) maxX = p.x
+    if (p.y < minY) minY = p.y
+    if (p.y > maxY) maxY = p.y
+  }
+  const pad = 12
+  return {
+    hasData: structs.length > 0 || kills.length > 0,
+    structs,
+    kills,
+    minX: minX - pad,
+    maxX: maxX + pad,
+    minY: minY - pad,
+    maxY: maxY + pad,
+    drawX: 16,
+    drawY: 16,
+    drawW: 448,
+    drawH: 248,
+  }
+})
+
+function mapToSvgX(x: number): number {
+  const { minX, maxX, drawX, drawW } = mapOverlayData.value
+  const span = Math.max(1, maxX - minX)
+  return drawX + ((x - minX) / span) * drawW
+}
+
+function mapToSvgY(y: number): number {
+  const { minY, maxY, drawY, drawH } = mapOverlayData.value
+  const span = Math.max(1, maxY - minY)
+  // Flip Y because HotS map coordinates increase upwards
+  return drawY + (1 - (y - minY) / span) * drawH
+}
+
+const visibleMapKills = computed(() =>
+  mapOverlayData.value.kills.filter(k => k.time <= effectiveScrubTime.value)
+)
+
+const activeHoveredKill = computed(() =>
+  hoveredMapKillId.value
+    ? visibleMapKills.value.find(k => k.id === hoveredMapKillId.value) || null
+    : null
+)
+
+const activeHoveredStructLabel = computed(() => {
+  if (!hoveredMapStructId.value) return null
+  const st = mapOverlayData.value.structs.find(s => s.id === hoveredMapStructId.value)
+  if (!st) return null
+  const teamLabel = st.team === 0 ? 'Blue' : 'Red'
+  const status = st.destroyedAt != null ? `Destroyed ${formatClock(st.destroyedAt)}` : 'Standing'
+  return `${teamLabel} ${st.name} • ${status}`
+})
+
+const minimapImageUrl = computed(() => getMinimapImageUrl(props.match.map))
+const minimapImgSize = ref<{ w: number; h: number } | null>(null)
+
+watch(
+  minimapImageUrl,
+  (url) => {
+    minimapImgSize.value = null
+    if (!url || typeof Image === 'undefined') return
+    const img = new Image()
+    img.onload = () => {
+      if (minimapImageUrl.value === url && img.naturalWidth > 0 && img.naturalHeight > 0) {
+        minimapImgSize.value = { w: img.naturalWidth, h: img.naturalHeight }
+      }
+    }
+    img.src = url
+  },
+  { immediate: true },
+)
+
+function onMapScrubInput(event: Event) {
+  if (event.target instanceof HTMLInputElement) {
+    mapScrubTime.value = Number(event.target.value)
+  }
+}
 </script>
 
 <template>
@@ -688,6 +883,123 @@ const filteredTimelineEvents = computed(() => {
       </div>
     </div>
 
+    <!-- 2.5. KILL / DEATH & STRUCTURE MAP OVERLAY -->
+    <div v-if="mapOverlayData.hasData" id="map" class="card analytics-card">
+      <div class="card-section-header">
+        <div>
+          <h3 class="section-title">
+            🗺️ Kill &amp; Structure Map Overlay
+            <a
+              href="#map"
+              class="section-anchor"
+              title="Link to Kill & Structure Map Overlay"
+            >#</a>
+          </h3>
+          <p class="section-sub">
+            {{ visibleMapKills.length }} / {{ mapOverlayData.kills.length }} takedowns up to
+            <strong>{{ formatClock(effectiveScrubTime) }}</strong>
+          </p>
+        </div>
+        <div class="map-scrub-controls">
+          <input
+            type="range"
+            min="0"
+            :max="Math.max(1, Math.round(match.length || 1))"
+            :value="Math.round(effectiveScrubTime)"
+            class="map-scrub-slider"
+            @input="onMapScrubInput"
+          />
+          <button
+            v-if="mapScrubTime != null"
+            type="button"
+            class="filter-pill"
+            @click="mapScrubTime = null"
+          >
+            Full Match
+          </button>
+        </div>
+      </div>
+
+      <div class="map-overlay-stage">
+        <svg class="map-overlay-svg" viewBox="0 0 480 280">
+          <!-- Battleground Background & Minimap Image -->
+          <rect x="8" y="8" width="464" height="264" rx="10" fill="rgba(15, 23, 42, 0.85)" stroke="rgba(255,255,255,0.08)" />
+          <image
+            v-if="minimapImageUrl"
+            :href="minimapImageUrl"
+            x="8"
+            y="8"
+            width="464"
+            height="264"
+            preserveAspectRatio="xMidYMid meet"
+            opacity="0.52"
+          />
+
+          <!-- Structures -->
+          <g v-for="st in mapOverlayData.structs" :key="st.id">
+            <rect
+              v-if="st.isMajor"
+              :x="mapToSvgX(st.x) - 5"
+              :y="mapToSvgY(st.y) - 5"
+              width="10"
+              height="10"
+              rx="2"
+              :class="[
+                st.team === 0 ? 'struct-blue' : 'struct-red',
+                st.destroyedAt != null && st.destroyedAt <= effectiveScrubTime ? 'struct-destroyed' : '',
+                hoveredMapStructId === st.id ? 'struct-hovered' : ''
+              ]"
+              @mouseenter="hoveredMapStructId = st.id"
+              @mouseleave="hoveredMapStructId = null"
+            >
+              <title>{{ st.team === 0 ? 'Blue' : 'Red' }} {{ st.name }}{{ st.destroyedAt ? ` (Destroyed ${formatClock(st.destroyedAt)})` : '' }}</title>
+            </rect>
+            <circle
+              v-else
+              :cx="mapToSvgX(st.x)"
+              :cy="mapToSvgY(st.y)"
+              :r="hoveredMapStructId === st.id ? 4 : 2.4"
+              :class="[
+                st.team === 0 ? 'struct-blue-sm' : 'struct-red-sm',
+                st.destroyedAt != null && st.destroyedAt <= effectiveScrubTime ? 'struct-destroyed' : ''
+              ]"
+              @mouseenter="hoveredMapStructId = st.id"
+              @mouseleave="hoveredMapStructId = null"
+            >
+              <title>{{ st.team === 0 ? 'Blue' : 'Red' }} {{ st.name }}{{ st.destroyedAt ? ` (Destroyed ${formatClock(st.destroyedAt)})` : '' }}</title>
+            </circle>
+          </g>
+
+          <!-- Takedowns -->
+          <g v-for="k in visibleMapKills" :key="k.id">
+            <circle
+              :cx="mapToSvgX(k.x)"
+              :cy="mapToSvgY(k.y)"
+              :r="hoveredMapKillId === k.id ? 7.5 : 5"
+              :class="k.killerTeam === 0 ? 'kill-dot-blue' : k.killerTeam === 1 ? 'kill-dot-red' : 'kill-dot-neutral'"
+              @mouseenter="hoveredMapKillId = k.id"
+              @mouseleave="hoveredMapKillId = null"
+            >
+              <title>{{ k.label }}</title>
+            </circle>
+          </g>
+        </svg>
+
+        <div class="map-overlay-footer">
+          <div class="map-legend">
+            <span><i class="dot kill-blue-bg" />Blue Kill</span>
+            <span><i class="dot kill-red-bg" />Red Kill</span>
+            <span><i class="sq struct-blue-bg" />Blue Fort/Keep</span>
+            <span><i class="sq struct-red-bg" />Red Fort/Keep</span>
+            <span><i class="sq struct-dead-bg" />Destroyed</span>
+          </div>
+          <div class="hovered-kill-readout">
+            {{ activeHoveredKill ? activeHoveredKill.label : activeHoveredStructLabel || 'Hover any kill or structure marker to inspect details' }}
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 3. CHRONOLOGICAL MATCH TIMELINE -->
     <div class="card analytics-card">
       <div class="card-section-header">
@@ -756,6 +1068,22 @@ const filteredTimelineEvents = computed(() => {
   font-size: 1.1rem;
   font-weight: 700;
   color: #fff;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.section-anchor {
+  color: var(--text-muted);
+  text-decoration: none;
+  font-weight: 600;
+  opacity: 0.45;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.section-anchor:hover {
+  opacity: 1;
+  color: #38bdf8;
 }
 
 .section-sub {
@@ -1135,5 +1463,124 @@ const filteredTimelineEvents = computed(() => {
 .tl-detail {
   font-size: 0.74rem;
   color: var(--text-dim);
+}
+
+/* Kill & Structure Map Overlay */
+.map-scrub-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.map-scrub-slider {
+  width: 180px;
+  accent-color: #38bdf8;
+}
+
+.map-overlay-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.map-overlay-svg {
+  width: 100%;
+  max-height: 300px;
+  background: rgba(2, 6, 23, 0.55);
+  border-radius: 10px;
+}
+
+.struct-blue {
+  fill: rgba(56, 189, 248, 0.35);
+  stroke: #38bdf8;
+  stroke-width: 1.4;
+  cursor: pointer;
+}
+
+.struct-red {
+  fill: rgba(248, 113, 113, 0.35);
+  stroke: #f87171;
+  stroke-width: 1.4;
+  cursor: pointer;
+}
+
+.struct-blue-sm {
+  fill: rgba(56, 189, 248, 0.45);
+  cursor: pointer;
+}
+
+.struct-red-sm {
+  fill: rgba(248, 113, 113, 0.45);
+  cursor: pointer;
+}
+
+.struct-hovered {
+  stroke-width: 2.2;
+}
+
+.struct-destroyed {
+  opacity: 0.22;
+  stroke-dasharray: 2 2;
+}
+
+.kill-dot-blue {
+  fill: rgba(56, 189, 248, 0.85);
+  stroke: #0f172a;
+  stroke-width: 1.3;
+  cursor: pointer;
+}
+
+.kill-dot-red {
+  fill: rgba(248, 113, 113, 0.85);
+  stroke: #0f172a;
+  stroke-width: 1.3;
+  cursor: pointer;
+}
+
+.kill-dot-neutral {
+  fill: rgba(148, 163, 184, 0.85);
+  stroke: #0f172a;
+  stroke-width: 1.3;
+  cursor: pointer;
+}
+
+.map-overlay-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  font-size: 0.76rem;
+}
+
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  color: var(--text-muted);
+}
+
+.map-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.sq {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.kill-blue-bg { background: #38bdf8; }
+.kill-red-bg { background: #f87171; }
+.struct-blue-bg { border: 1.5px solid #38bdf8; background: rgba(56, 189, 248, 0.3); }
+.struct-red-bg { border: 1.5px solid #f87171; background: rgba(248, 113, 113, 0.3); }
+.struct-dead-bg { border: 1.5px dashed #94a3b8; opacity: 0.4; }
+
+.hovered-kill-readout {
+  font-family: var(--font-mono);
+  color: #e2e8f0;
 }
 </style>

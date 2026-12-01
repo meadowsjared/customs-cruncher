@@ -125,6 +125,7 @@ function sendFile(res: http.ServerResponse, filePath: string, isHead: boolean = 
 export function createServer(): http.Server {
   const distDir = path.resolve(process.cwd(), 'web/dist')
   const assetsMapsDir = path.resolve(process.cwd(), 'assets/maps')
+  const assetsMinimapsDir = path.resolve(process.cwd(), 'assets/minimaps')
   const assetsBrandingDir = path.resolve(process.cwd(), 'assets/branding')
   const assetsLinksDir = path.resolve(process.cwd(), 'assets/links')
   const assetsHeroesDir = path.resolve(process.cwd(), 'web/src/assets/heroes')
@@ -163,6 +164,16 @@ export function createServer(): http.Server {
       if (pathname.startsWith('/api/maps/') || pathname.startsWith('/maps/')) {
         const filename = path.basename(pathname)
         const filePath = path.join(assetsMapsDir, filename)
+        if (fs.existsSync(filePath)) {
+          sendFile(res, filePath, isHead)
+          return
+        }
+      }
+
+      // Minimap overhead images shortcut: /api/minimaps/:filename or /minimaps/:filename
+      if (pathname.startsWith('/api/minimaps/') || pathname.startsWith('/minimaps/')) {
+        const filename = path.basename(pathname)
+        const filePath = path.join(assetsMinimapsDir, filename)
         if (fs.existsSync(filePath)) {
           sendFile(res, filePath, isHead)
           return

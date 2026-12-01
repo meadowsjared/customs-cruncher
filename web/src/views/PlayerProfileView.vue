@@ -5,6 +5,7 @@ import MmrTrendGraph from '../components/MmrTrendGraph.vue'
 import RoleBadge from '../components/RoleBadge.vue'
 import SubDetailsPopover from '../components/SubDetailsPopover.vue'
 import PlayerInsightsSection from '../components/PlayerInsightsSection.vue'
+import PerformanceTrendCard from '../components/PerformanceTrendCard.vue'
 import {
   PlayerProfileData,
   PlayerProfileMatch,
@@ -931,18 +932,24 @@ async function executeBulkAssign() {
   }
 }
 
-function navigateToHeroAllPlayers(heroName: string) {
-  router.push(`/hero/${encodeURIComponent(heroName)}`)
+function getHeroAllPlayersRoute(heroName: string): string {
+  return `/hero/${encodeURIComponent(heroName)}`
 }
 
-function navigateToPlayerAllHeroes() {
+function getPlayerAllHeroesRoute(): string {
   const rowId = profileData.value?.player.rowId || route.params.identifier
-  router.push(`/player/${rowId}`)
+  return `/player/${rowId}`
 }
 
-function navigateToPlayerSpecificHero(heroName: string) {
+function getPlayerSpecificHeroRoute(heroName: string): string {
   const rowId = profileData.value?.player.rowId || route.params.identifier
-  router.push(`/player/${rowId}/hero/${encodeURIComponent(heroName)}`)
+  return `/player/${rowId}/hero/${encodeURIComponent(heroName)}`
+}
+
+function getMatchHeroRoute(heroName: string): string {
+  return activeHeroParam.value
+    ? getHeroAllPlayersRoute(heroName)
+    : getPlayerSpecificHeroRoute(heroName)
 }
 
 watch(
@@ -1092,10 +1099,9 @@ onUnmounted(() => {
   <div class="player-profile-view container">
     <!-- Back to Matches / Search Bar Row -->
     <div class="profile-nav-bar">
-      <button class="btn btn-back"
-              @click="router.push('/matches')">
+      <router-link to="/matches" class="btn btn-back">
         ← Back to Matches
-      </button>
+      </router-link>
 
       <!-- Player Search Input with Dropdown -->
       <div class="player-search-box">
@@ -1109,14 +1115,16 @@ onUnmounted(() => {
                @blur="handleSearchBlur" />
         <div v-if="showSearchDropdown && searchResults.length > 0"
              class="player-search-dropdown">
-          <div v-for="item in searchResults"
-               :key="item.rowId"
-               class="search-result-item"
-               @mousedown.prevent="selectPlayer(item)">
+          <router-link v-for="item in searchResults"
+                       :key="item.rowId"
+                       :to="`/player/${item.rowId}`"
+                       class="search-result-item"
+                       @mousedown.prevent
+                       @click="selectPlayer(item)">
             <span class="result-tag">{{ item.battleTag }}</span>
             <span v-if="item.isPrimary"
                   class="result-badge">Primary</span>
-          </div>
+          </router-link>
         </div>
       </div>
     </div>
@@ -1134,10 +1142,9 @@ onUnmounted(() => {
       <span class="error-icon">⚠️</span>
       <h2>Player Not Found</h2>
       <p>{{ error }}</p>
-      <button class="btn btn-primary"
-              @click="router.push('/matches')">
+      <router-link to="/matches" class="btn btn-primary">
         Return to Matches
-      </button>
+      </router-link>
     </div>
 
     <!-- Loaded Player Profile -->
@@ -1147,33 +1154,31 @@ onUnmounted(() => {
       <div v-if="activeHeroParam && displayHeroStats"
            class="profile-header-card card hero-mode-card">
         <div class="hero-mode-nav">
-          <button class="btn btn-back-all-heroes"
-                  @click="navigateToPlayerAllHeroes">
+          <router-link :to="getPlayerAllHeroesRoute()" class="btn btn-back-all-heroes">
             ← View All Heroes for {{ profileData.player.name }}
-          </button>
+          </router-link>
         </div>
 
         <div class="profile-header-top">
           <div class="profile-identity">
-            <div class="hero-portrait-circle clickable-hero-portrait"
-                 :title="`Click to view all matches for ${resolveHeroName(displayHeroStats.hero)} across ALL players`"
-                 @click="navigateToHeroAllPlayers(displayHeroStats.hero)">
+            <router-link :to="getHeroAllPlayersRoute(displayHeroStats.hero)"
+                         class="hero-portrait-circle clickable-hero-portrait"
+                         :title="`Click to view all matches for ${resolveHeroName(displayHeroStats.hero)} across ALL players`">
               <img :src="getHeroImageUrl(displayHeroStats.hero)"
                    :alt="displayHeroStats.hero"
                    class="hero-portrait-img"
                    @error="hideBrokenImage" />
               <span class="hero-portrait-badge">View All Players ↗</span>
-            </div>
+            </router-link>
             <div class="player-identity-info">
               <h1 class="player-display-name">
                 {{ profileData.player.name }}'s {{ resolveHeroName(displayHeroStats.hero) }}
               </h1>
               <p class="hero-specific-sub">
                 Performance on {{ resolveHeroName(displayHeroStats.hero) }}.
-                <a class="hero-global-link"
-                   @click="navigateToHeroAllPlayers(displayHeroStats.hero)">
+                <router-link :to="getHeroAllPlayersRoute(displayHeroStats.hero)" class="hero-global-link">
                   Click portrait to view all players on {{ resolveHeroName(displayHeroStats.hero) }} →
-                </a>
+                </router-link>
               </p>
             </div>
           </div>
@@ -1563,11 +1568,11 @@ onUnmounted(() => {
                class="top-heroes-section">
             <span class="top-heroes-label">Most Played Heroes{{ filterHeroStripSuffix }}:</span>
             <div class="top-heroes-chips">
-              <div v-for="th in displaySummary.topHeroes"
-                   :key="th.hero"
-                   class="top-hero-chip clickable-top-hero-chip"
-                   :title="`View ${displaySummary.name}'s matches on ${resolveHeroName(th.hero)}`"
-                   @click="navigateToPlayerSpecificHero(th.hero)">
+              <router-link v-for="th in displaySummary.topHeroes"
+                           :key="th.hero"
+                           :to="getPlayerSpecificHeroRoute(th.hero)"
+                           class="top-hero-chip clickable-top-hero-chip"
+                           :title="`View ${displaySummary.name}'s matches on ${resolveHeroName(th.hero)}`">
                 <img :src="getHeroImageUrl(th.hero)"
                      :alt="th.hero"
                      class="top-hero-avatar"
@@ -1578,7 +1583,7 @@ onUnmounted(() => {
                       :class="th.winRatePct >= 50 ? 'wr-positive' : 'wr-negative'">
                   {{ th.winRatePct }}%
                 </span>
-              </div>
+              </router-link>
             </div>
           </div>
 
@@ -1587,11 +1592,11 @@ onUnmounted(() => {
                class="top-heroes-section winrate-heroes-section">
             <span class="top-heroes-label">Highest Winrate Heroes{{ filterHeroStripSuffix }}:</span>
             <div class="top-heroes-chips">
-              <div v-for="th in displaySummary.highestWinRateHeroes"
-                   :key="th.hero"
-                   class="top-hero-chip clickable-top-hero-chip wr-hero-chip"
-                   :title="`View ${displaySummary.name}'s matches on ${resolveHeroName(th.hero)} (${th.wins}W - ${th.games - th.wins}L)`"
-                   @click="navigateToPlayerSpecificHero(th.hero)">
+              <router-link v-for="th in displaySummary.highestWinRateHeroes"
+                           :key="th.hero"
+                           :to="getPlayerSpecificHeroRoute(th.hero)"
+                           class="top-hero-chip clickable-top-hero-chip wr-hero-chip"
+                           :title="`View ${displaySummary.name}'s matches on ${resolveHeroName(th.hero)} (${th.wins}W - ${th.games - th.wins}L)`">
                 <img :src="getHeroImageUrl(th.hero)"
                      :alt="th.hero"
                      class="top-hero-avatar"
@@ -1602,7 +1607,7 @@ onUnmounted(() => {
                       :class="th.winRatePct >= 50 ? 'wr-positive' : 'wr-negative'">
                   {{ th.winRatePct }}%
                 </span>
-              </div>
+              </router-link>
             </div>
           </div>
         </div>
@@ -1744,6 +1749,9 @@ onUnmounted(() => {
         @update:relation-sort="onRelationSortChange"
       />
 
+      <!-- Performance Trends Over Time -->
+      <PerformanceTrendCard :history="profileData.performanceHistory" />
+
       <!-- Match History List Section -->
       <div class="profile-matches-section card">
         <div class="matches-section-header">
@@ -1802,11 +1810,11 @@ onUnmounted(() => {
         <div v-else
              class="matches-cards-list"
              :class="{ 'admin-grid': isAdmin }">
-          <div v-for="m in matches"
-               :key="m.replay_id"
-               class="player-match-row"
-               :class="[m.win ? 'row-victory' : 'row-defeat', { 'admin-row': isAdmin }]"
-               @click="navigateToMatch(m.replay_id)">
+          <router-link v-for="m in matches"
+                       :key="m.replay_id"
+                       :to="`/replay/${m.replay_id}`"
+                       class="player-match-row"
+                       :class="[m.win ? 'row-victory' : 'row-defeat', { 'admin-row': isAdmin }]">
             <!-- Admin Checkbox Column -->
             <div v-if="isAdmin"
                  class="admin-checkbox-col"
@@ -1815,7 +1823,7 @@ onUnmounted(() => {
                  :aria-checked="selectedReplayIds.includes(m.replay_id)"
                  tabindex="0"
                  title="Click to toggle selection"
-                 @click.stop="toggleSelectReplay(m.replay_id)"
+                 @click.stop.prevent="toggleSelectReplay(m.replay_id)"
                  @keydown.space.prevent="toggleSelectReplay(m.replay_id)"
                  @keydown.enter.prevent="toggleSelectReplay(m.replay_id)">
               <input type="checkbox"
@@ -1863,36 +1871,50 @@ onUnmounted(() => {
             </div>
 
             <!-- Hero Column -->
-            <div class="match-hero-col"
-                 :class="{ 'is-sub-block': Boolean(m.account_owner_name) }"
-                 @pointerenter="m.account_owner_name && onSubPointerEnter(m, $event)"
-                 @pointerleave="m.account_owner_name && onSubPointerLeave($event)"
-                 @click="m.account_owner_name && ($event.stopPropagation(), toggleSubPopover(m, $event))">
+            <div v-if="m.account_owner_name"
+                 class="match-hero-col is-sub-block"
+                 @pointerenter="onSubPointerEnter(m, $event)"
+                 @pointerleave="onSubPointerLeave($event)"
+                 @click.stop.prevent="toggleSubPopover(m, $event)">
               <img :src="getHeroImageUrl(m.hero)"
                    :alt="m.hero"
                    class="hero-thumb"
-                   :class="{ 'clickable-match-hero': !m.account_owner_name }"
-                   :title="m.account_owner_name ? undefined : (activeHeroParam ? `Click to view all matches for ${resolveHeroName(m.hero)} across ALL players` : `View ${profileData.player.name}'s matches on ${resolveHeroName(m.hero)}`)"
-                   @click="!m.account_owner_name && ($event.stopPropagation(), activeHeroParam ? navigateToHeroAllPlayers(m.hero) : navigateToPlayerSpecificHero(m.hero))"
                    @error="hideBrokenImage" />
               <div class="hero-name-col">
                 <div class="hero-title-row">
-                  <span class="hero-name"
-                        :class="{ 'clickable-match-hero': !m.account_owner_name, 'is-sub-hero': Boolean(m.account_owner_name) }"
-                        :title="m.account_owner_name ? undefined : (activeHeroParam ? `Click to view all matches for ${resolveHeroName(m.hero)} across ALL players` : `View ${profileData.player.name}'s matches on ${resolveHeroName(m.hero)}`)"
-                        @click="!m.account_owner_name && ($event.stopPropagation(), activeHeroParam ? navigateToHeroAllPlayers(m.hero) : navigateToPlayerSpecificHero(m.hero))">
+                  <span class="hero-name is-sub-hero">
                     {{ resolveHeroName(m.hero) }}
                   </span>
-                  <span v-if="m.account_owner_name"
-                        class="badge-sub">SUB</span>
+                  <span class="badge-sub">SUB</span>
                 </div>
                 <span v-if="m.battle_tag"
-                      class="hero-match-btag"
-                      :title="m.account_owner_name ? undefined : `Played as ${m.battle_tag}`">
-                  {{ m.battle_tag }}
+                      class="hero-match-btag">
+                  played by {{ m.battle_tag }}
                 </span>
               </div>
             </div>
+            <router-link v-else
+                         :to="getMatchHeroRoute(m.hero)"
+                         class="match-hero-col match-hero-link"
+                         :title="activeHeroParam ? `Click to view all matches for ${resolveHeroName(m.hero)} across ALL players` : `View ${profileData.player.name}'s matches on ${resolveHeroName(m.hero)}`"
+                         @click.stop>
+              <img :src="getHeroImageUrl(m.hero)"
+                   :alt="m.hero"
+                   class="hero-thumb clickable-match-hero"
+                   @error="hideBrokenImage" />
+              <div class="hero-name-col">
+                <div class="hero-title-row">
+                  <span class="hero-name clickable-match-hero">
+                    {{ resolveHeroName(m.hero) }}
+                  </span>
+                </div>
+                <span v-if="m.battle_tag"
+                      class="hero-match-btag"
+                      :title="`Played as ${m.battle_tag}`">
+                  {{ m.battle_tag }}
+                </span>
+              </div>
+            </router-link>
 
             <!-- Talents Strip (7 Tiers with tooltips & HotS hex modal) -->
             <div class="match-talents-col"
@@ -1959,12 +1981,11 @@ onUnmounted(() => {
 
             <!-- Action Button -->
             <div class="match-action-col">
-              <button class="btn btn-view-match"
-                      @click.stop="navigateToMatch(m.replay_id)">
+              <span class="btn btn-view-match">
                 Details →
-              </button>
+              </span>
             </div>
-          </div>
+          </router-link>
         </div>
       </div>
 
@@ -2371,6 +2392,9 @@ onUnmounted(() => {
   border: 1px solid var(--border-subtle);
   color: var(--text-main);
   padding: 0.5rem 1rem;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
   border-radius: var(--radius-md);
   cursor: pointer;
   font-weight: 500;
@@ -2443,6 +2467,8 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 0.6rem 0.85rem;
+  text-decoration: none;
+  color: inherit;
   cursor: pointer;
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
   transition: background 0.15s ease;
@@ -2742,6 +2768,8 @@ onUnmounted(() => {
   align-items: center;
   gap: 0.45rem;
   background: rgba(0, 0, 0, 0.4);
+  text-decoration: none;
+  color: inherit;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--radius-full);
   padding: 0.2rem 0.65rem 0.2rem 0.25rem;
@@ -3278,6 +3306,13 @@ onUnmounted(() => {
   grid-template-columns: minmax(95px, 110px) max-content max-content max-content max-content repeat(4, minmax(45px, 60px)) min-content;
   grid-template-areas: "result map hero talents kad stat-hero stat-siege stat-heal stat-taken action";
   align-items: center;
+  text-decoration: none;
+  color: inherit;
+}
+
+.match-hero-link {
+  text-decoration: none;
+  color: inherit;
   gap: 0.85rem;
   background: rgba(15, 23, 42, 0.7);
   border-radius: var(--radius-md);
@@ -3860,6 +3895,9 @@ onUnmounted(() => {
   border: 1px solid var(--border-color);
   color: var(--primary-accent);
   padding: 0.4rem 0.85rem;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
   border-radius: var(--radius-md);
   font-size: 0.85rem;
   font-weight: 600;

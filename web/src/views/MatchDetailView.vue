@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { ReplayDetail, ReplayPlayer, ReplayBanItem, PlayerSearchItem, PlayerCombatBadge, ServerInfo } from '../types'
 import SubDetailsPopover from '../components/SubDetailsPopover.vue'
@@ -51,7 +51,59 @@ function getServerName(guildId: string | null | undefined): string {
 const error = ref<string | null>(null)
 
 type ActiveTab = 'overview' | 'analytics' | 'talents' | 'combat' | 'defense' | 'siege' | 'bm'
-const activeTab = ref<ActiveTab>('overview')
+
+const TABS: ReadonlyArray<{ id: ActiveTab; icon: string; label: string }> = [
+  { id: 'overview', icon: '📊', label: 'Overview' },
+  { id: 'analytics', icon: '📈', label: 'Team, XP & Timeline' },
+  { id: 'talents', icon: '🌳', label: 'Talents & Builds' },
+  { id: 'combat', icon: '⚔️', label: 'Combat & Damage' },
+  { id: 'defense', icon: '🛡️', label: 'Defense & CC' },
+  { id: 'siege', icon: '🏰', label: 'Siege & Macro' },
+  { id: 'bm', icon: '🕺', label: 'BM & Flares' },
+]
+
+function isValidTab(value: string): value is ActiveTab {
+  return TABS.some(t => t.id === value)
+}
+
+function resolveTabFromRoute(): ActiveTab {
+  const rawQuery = typeof route.query.tab === 'string' ? route.query.tab.trim().toLowerCase() : ''
+  if (isValidTab(rawQuery)) return rawQuery
+  const rawHash = route.hash.replace(/^#/, '').trim().toLowerCase()
+  if (rawHash === 'map') return 'analytics'
+  if (isValidTab(rawHash)) return rawHash
+  return 'overview'
+}
+
+const activeTab = ref<ActiveTab>(resolveTabFromRoute())
+
+async function scrollToHashTarget() {
+  if (!route.hash) return
+  const targetId = route.hash.replace(/^#/, '')
+  if (!targetId) return
+  await nextTick()
+  document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+watch(
+  [() => route.query.tab, () => route.hash],
+  () => {
+    activeTab.value = resolveTabFromRoute()
+    if (!loading.value) {
+      void scrollToHashTarget()
+    }
+  },
+)
+
+function getTabLocation(tab: ActiveTab) {
+  const query = { ...route.query }
+  if (tab === 'overview') {
+    delete query.tab
+  } else {
+    query.tab = tab
+  }
+  return { path: route.path, query }
+}
 
 // Target player/hero from URL query parameters
 const targetAccount = computed(() => {
@@ -849,6 +901,9 @@ async function fetchMatchDetail() {
     error.value = 'Failed to load replay data.'
   } finally {
     loading.value = false
+    if (route.hash) {
+      void scrollToHashTarget()
+    }
   }
 }
 
@@ -957,6 +1012,16 @@ function getPlayerMetaTooltip(player: ReplayPlayer): string {
     parts.push(`MMR at time of match: ${formatNumber(player.mmr)}${player.baseMmr ? ` (Base: ${formatNumber(player.baseMmr)})` : ''}`)
   }
   return parts.join(' | ')
+}
+
+function getPlayerRoute(player: ReplayPlayer): string {
+  if (player.rowId) return `/player/${player.rowId}`
+  return `/player/${encodeURIComponent(`${player.name}-${player.tag}`)}`
+}
+
+function getPlayerHeroRoute(player: ReplayPlayer, hero: string): string {
+  const targetId = player.rowId ? String(player.rowId) : `${player.name}-${player.tag}`
+  return `/player/${encodeURIComponent(targetId)}/hero/${encodeURIComponent(hero)}`
 }
 
 async function navigateToPlayer(player: ReplayPlayer) {
@@ -1111,48 +1176,18 @@ onUnmounted(() => {
 
       <!-- Category Navigation Tabs -->
       <div class="tabs-nav">
-        <button class="tab-btn"
-                :class="{ active: activeTab === 'overview' }"
-                @click="activeTab = 'overview'">
-          <span>📊</span>
-          <span>Overview</span>
-        </button>
-        <button class="tab-btn"
-                :class="{ active: activeTab === 'analytics' }"
-                @click="activeTab = 'analytics'">
-          <span>📈</span>
-          <span>Team, XP &amp; Timeline</span>
-        </button>
-        <button class="tab-btn"
-                :class="{ active: activeTab === 'talents' }"
-                @click="activeTab = 'talents'">
-          <span>🌳</span>
-          <span>Talents & Builds</span>
-        </button>
-        <button class="tab-btn"
-                :class="{ active: activeTab === 'combat' }"
-                @click="activeTab = 'combat'">
-          <span>⚔️</span>
-          <span>Combat & Damage</span>
-        </button>
-        <button class="tab-btn"
-                :class="{ active: activeTab === 'defense' }"
-                @click="activeTab = 'defense'">
-          <span>🛡️</span>
-          <span>Defense & CC</span>
-        </button>
-        <button class="tab-btn"
-                :class="{ active: activeTab === 'siege' }"
-                @click="activeTab = 'siege'">
-          <span>🏰</span>
-          <span>Siege & Macro</span>
-        </button>
-        <button class="tab-btn"
-                :class="{ active: activeTab === 'bm' }"
-                @click="activeTab = 'bm'">
-          <span>🕺</span>
-          <span>BM & Flares</span>
-        </button>
+        <router-link
+          v-for="tab in TABS"
+          :key="tab.id"
+          :to="getTabLocation(tab.id)"
+          replace
+          class="tab-btn"
+          :class="{ active: activeTab === tab.id }"
+          @click="activeTab = tab.id"
+        >
+          <span>{{ tab.icon }}</span>
+          <span>{{ tab.label }}</span>
+        </router-link>
       </div>
 
       <!-- ============================================================== -->
@@ -1384,18 +1419,28 @@ onUnmounted(() => {
                            @pointerenter="p.isSub && onSubPointerEnter(p, $event)"
                            @pointerleave="p.isSub && onSubPointerLeave(p, $event)"
                            @click="p.isSub && toggleSubPopover(p, $event)">
-                        <img :src="getHeroImageUrl(p.hero)"
+                        <router-link v-if="!p.isSub"
+                                     :to="getPlayerHeroRoute(p, p.hero)"
+                                     class="hero-avatar-link"
+                                     :title="`View ${p.name}'s ${p.hero} matches`">
+                          <img :src="getHeroImageUrl(p.hero)"
+                               :alt="p.hero"
+                               class="hero-avatar clickable-hero-link" />
+                        </router-link>
+                        <img v-else
+                             :src="getHeroImageUrl(p.hero)"
                              :alt="p.hero"
-                             class="hero-avatar"
-                             :class="{ 'clickable-hero-link': !p.isSub }"
-                             :title="p.isSub ? undefined : `View ${p.name}'s ${p.hero} matches`"
-                             @click="!p.isSub && navigateToPlayerHero(p, p.hero)" />
+                             class="hero-avatar" />
                         <div class="name-hero-col">
                           <div class="name-tag-row">
-                            <span class="player-name"
-                                  :class="{ 'clickable-player-link': !p.isSub, 'is-sub-player': p.isSub }"
-                                  :title="p.isSub ? undefined : `View player history for ${p.name}`"
-                                  @click="!p.isSub && navigateToPlayer(p)">
+                            <router-link v-if="!p.isSub"
+                                         :to="getPlayerRoute(p)"
+                                         class="player-name clickable-player-link"
+                                         :title="`View player history for ${p.name}`">
+                              {{ p.name }}
+                            </router-link>
+                            <span v-else
+                                  class="player-name is-sub-player">
                               {{ p.name }}
                             </span>
                             <span v-if="p.tag"
@@ -1411,10 +1456,11 @@ onUnmounted(() => {
                             played by {{ p.subBattleTag }}
                           </div>
                           <div class="hero-pick-row">
-                            <span class="hero-name"
-                                  :class="{ 'clickable-hero-link': !p.isSub }"
-                                  :title="p.isSub ? undefined : `View ${p.name}'s ${p.hero} matches`"
-                                  @click="!p.isSub && navigateToPlayerHero(p, p.hero)">{{ p.hero }}</span>
+                            <router-link v-if="!p.isSub"
+                                         :to="getPlayerHeroRoute(p, p.hero)"
+                                         class="hero-name clickable-hero-link"
+                                         :title="`View ${p.name}'s ${p.hero} matches`">{{ p.hero }}</router-link>
+                            <span v-else class="hero-name">{{ p.hero }}</span>
                             <span v-if="getPlayerPickOrder(p.hero, p.team) || p.mmr"
                                   class="player-meta-badge"
                                   :title="getPlayerMetaTooltip(p)">
@@ -1616,18 +1662,28 @@ onUnmounted(() => {
                            @pointerenter="p.isSub && onSubPointerEnter(p, $event)"
                            @pointerleave="p.isSub && onSubPointerLeave(p, $event)"
                            @click="p.isSub && toggleSubPopover(p, $event)">
-                        <img :src="getHeroImageUrl(p.hero)"
+                        <router-link v-if="!p.isSub"
+                                     :to="getPlayerHeroRoute(p, p.hero)"
+                                     class="hero-avatar-link"
+                                     :title="`View ${p.name}'s ${p.hero} matches`">
+                          <img :src="getHeroImageUrl(p.hero)"
+                               :alt="p.hero"
+                               class="hero-avatar clickable-hero-link" />
+                        </router-link>
+                        <img v-else
+                             :src="getHeroImageUrl(p.hero)"
                              :alt="p.hero"
-                             class="hero-avatar"
-                             :class="{ 'clickable-hero-link': !p.isSub }"
-                             :title="p.isSub ? undefined : `View ${p.name}'s ${p.hero} matches`"
-                             @click="!p.isSub && navigateToPlayerHero(p, p.hero)" />
+                             class="hero-avatar" />
                         <div class="name-hero-col">
                           <div class="name-tag-row">
-                            <span class="player-name"
-                                  :class="{ 'clickable-player-link': !p.isSub, 'is-sub-player': p.isSub }"
-                                  :title="p.isSub ? undefined : `View player history for ${p.name}`"
-                                  @click="!p.isSub && navigateToPlayer(p)">
+                            <router-link v-if="!p.isSub"
+                                         :to="getPlayerRoute(p)"
+                                         class="player-name clickable-player-link"
+                                         :title="`View player history for ${p.name}`">
+                              {{ p.name }}
+                            </router-link>
+                            <span v-else
+                                  class="player-name is-sub-player">
                               {{ p.name }}
                             </span>
                             <span v-if="p.tag"
@@ -1643,10 +1699,11 @@ onUnmounted(() => {
                             played by {{ p.subBattleTag }}
                           </div>
                           <div class="hero-pick-row">
-                            <span class="hero-name"
-                                  :class="{ 'clickable-hero-link': !p.isSub }"
-                                  :title="p.isSub ? undefined : `View ${p.name}'s ${p.hero} matches`"
-                                  @click="!p.isSub && navigateToPlayerHero(p, p.hero)">{{ p.hero }}</span>
+                            <router-link v-if="!p.isSub"
+                                         :to="getPlayerHeroRoute(p, p.hero)"
+                                         class="hero-name clickable-hero-link"
+                                         :title="`View ${p.name}'s ${p.hero} matches`">{{ p.hero }}</router-link>
+                            <span v-else class="hero-name">{{ p.hero }}</span>
                             <span v-if="getPlayerPickOrder(p.hero, p.team) || p.mmr"
                                   class="player-meta-badge"
                                   :title="getPlayerMetaTooltip(p)">
@@ -1802,18 +1859,28 @@ onUnmounted(() => {
                    @pointerenter="p.isSub && onSubPointerEnter(p, $event)"
                    @pointerleave="p.isSub && onSubPointerLeave(p, $event)"
                    @click="p.isSub && toggleSubPopover(p, $event)">
-                <img :src="getHeroImageUrl(p.hero)"
+                <router-link v-if="!p.isSub"
+                             :to="getPlayerHeroRoute(p, p.hero)"
+                             class="hero-avatar-link"
+                             :title="`View ${p.name}'s ${p.hero} matches`">
+                  <img :src="getHeroImageUrl(p.hero)"
+                       :alt="p.hero"
+                       class="hero-avatar clickable-hero-link" />
+                </router-link>
+                <img v-else
+                     :src="getHeroImageUrl(p.hero)"
                      :alt="p.hero"
-                     class="hero-avatar"
-                     :class="{ 'clickable-hero-link': !p.isSub }"
-                     :title="p.isSub ? undefined : `View ${p.name}'s ${p.hero} matches`"
-                     @click="!p.isSub && navigateToPlayerHero(p, p.hero)" />
+                     class="hero-avatar" />
                 <div class="name-hero-col">
                   <div class="name-tag-row">
-                    <span class="player-name"
-                          :class="{ 'clickable-player-link': !p.isSub, 'is-sub-player': p.isSub }"
-                          :title="p.isSub ? undefined : `View player history for ${p.name}`"
-                          @click="!p.isSub && navigateToPlayer(p)">
+                    <router-link v-if="!p.isSub"
+                                 :to="getPlayerRoute(p)"
+                                 class="player-name clickable-player-link"
+                                 :title="`View player history for ${p.name}`">
+                      {{ p.name }}
+                    </router-link>
+                    <span v-else
+                          class="player-name is-sub-player">
                       {{ p.name }}
                     </span>
                     <span v-if="p.tag"
@@ -1835,10 +1902,13 @@ onUnmounted(() => {
                        class="played-by-inline">
                     played by {{ p.subBattleTag }}
                   </div>
-                  <span class="hero-name"
-                        :class="{ 'clickable-hero-link': !p.isSub }"
-                        :title="p.isSub ? undefined : `View ${p.name}'s ${p.hero} matches`"
-                        @click="!p.isSub && navigateToPlayerHero(p, p.hero)">
+                  <router-link v-if="!p.isSub"
+                               :to="getPlayerHeroRoute(p, p.hero)"
+                               class="hero-name clickable-hero-link"
+                               :title="`View ${p.name}'s ${p.hero} matches`">
+                    {{ p.hero }}
+                  </router-link>
+                  <span v-else class="hero-name">
                     {{ p.hero }}
                   </span>
                 </div>
@@ -3133,6 +3203,8 @@ td:last-child {
 
 .clickable-player-link {
   cursor: pointer;
+  text-decoration: none;
+  color: inherit;
   transition: color 0.15s ease, text-decoration 0.15s ease;
 }
 
@@ -3870,8 +3942,16 @@ td:last-child {
   gap: 1rem;
 }
 
+.hero-avatar-link {
+  display: inline-flex;
+  flex-shrink: 0;
+  text-decoration: none;
+}
+
 .clickable-hero-link {
   cursor: pointer;
+  text-decoration: none;
+  color: inherit;
   transition: color 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
 }
 

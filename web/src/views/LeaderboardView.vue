@@ -828,12 +828,13 @@ const filteredPlayers = computed(() => {
   })
 })
 
+function getPlayerRoute(player: LeaderboardPlayer): string {
+  if (player.row_id) return `/player/${player.row_id}`
+  return `/player/${encodeURIComponent(player.player_name)}`
+}
+
 function viewPlayerMatches(player: LeaderboardPlayer) {
-  if (player.row_id) {
-    router.push(`/player/${player.row_id}`)
-  } else {
-    router.push(`/player/${encodeURIComponent(player.player_name)}`)
-  }
+  router.push(getPlayerRoute(player))
 }
 
 const tableContainerRef = ref<HTMLElement | null>(null)
@@ -1020,10 +1021,9 @@ onUnmounted(() => {
         </div>
 
         <div class="roast-header-actions">
-          <button class="action-btn-primary"
-                  @click="viewPlayerMatches(activeFilterPlayer)">
+          <router-link :to="getPlayerRoute(activeFilterPlayer)" class="action-btn-primary">
             ⚔️ View Full Match History →
-          </button>
+          </router-link>
           <button class="action-btn-secondary"
                   @click="viewMode = 'table'">
             📊 View Table Row
@@ -1595,7 +1595,7 @@ onUnmounted(() => {
 
               <!-- Player Name -->
               <td class="player-name-cell">
-                <div class="player-name-wrapper">
+                <router-link :to="getPlayerRoute(p)" class="player-name-wrapper player-row-link" @click.stop>
                   <span class="player-title">
                     <span class="player-name-text">{{ p.player_name }}</span>
                     <RoleBadge v-if="p.role"
@@ -1608,7 +1608,7 @@ onUnmounted(() => {
                     {{ p.hots_battle_tag }}
                   </span>
                   <span class="view-matches-hint">View Matches →</span>
-                </div>
+                </router-link>
               </td>
 
               <!-- MMR (Detailed) -->
@@ -1945,6 +1945,8 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: flex-start;
   gap: 0.15rem;
+  text-decoration: none;
+  color: inherit;
   max-width: 140px;
 }
 
@@ -2964,6 +2966,9 @@ onUnmounted(() => {
   color: #0b0f19;
   border: none;
   font-weight: 700;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
   padding: 0.65rem 1.25rem;
   border-radius: var(--radius-md);
   cursor: pointer;

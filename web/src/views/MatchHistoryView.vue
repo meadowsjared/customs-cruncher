@@ -764,12 +764,12 @@ const tooltipStyle = computed(() => {
 
     <!-- Match Cards List -->
     <div v-else class="matches-list">
-      <div
+      <router-link
         v-for="match in replays"
         :key="match.id"
+        :to="`/replay/${match.id}`"
         class="match-card card"
         :class="{ 'admin-card': isAdmin }"
-        @click="openMatch(match.id)"
       >
         <!-- Admin Checkbox Column -->
         <div
@@ -780,7 +780,7 @@ const tooltipStyle = computed(() => {
           :aria-checked="selectedReplayIds.includes(match.id)"
           tabindex="0"
           title="Click to toggle selection"
-          @click.stop="toggleSelectReplay(match.id)"
+          @click.stop.prevent="toggleSelectReplay(match.id)"
           @keydown.space.prevent="toggleSelectReplay(match.id)"
           @keydown.enter.prevent="toggleSelectReplay(match.id)"
         >
@@ -900,7 +900,7 @@ const tooltipStyle = computed(() => {
         <div class="view-match-action">
           <span class="arrow-btn">View Stats →</span>
         </div>
-      </div>
+      </router-link>
     </div>
 
     <!-- Pagination Bar -->
@@ -1329,6 +1329,8 @@ const tooltipStyle = computed(() => {
   cursor: pointer;
   position: relative;
   overflow: hidden;
+  text-decoration: none;
+  color: inherit;
 }
 
 .match-card.admin-card {

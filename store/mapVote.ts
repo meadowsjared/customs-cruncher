@@ -302,10 +302,7 @@ function mapSessionRowToSession(row: MapVoteSessionRow): MapVoteSession {
 /**
  * Retrieves the active vote session in a channel for a specific guild.
  */
-export async function getActiveMapVoteSession(
-  guildId: string,
-  channelId: string
-): Promise<MapVoteSession | undefined> {
+export async function getActiveMapVoteSession(guildId: string, channelId: string): Promise<MapVoteSession | undefined> {
   const rows = await sql<MapVoteSessionRow[]>`
     SELECT *
     FROM map_vote_sessions
@@ -387,12 +384,7 @@ export async function getMapVoteSessionById(sessionId: string): Promise<MapVoteS
 /**
  * Casts or changes a user's vote for a map.
  */
-export async function castMapVote(
-  sessionId: string,
-  userId: string,
-  userName: string,
-  mapId: string
-): Promise<void> {
+export async function castMapVote(sessionId: string, userId: string, userName: string, mapId: string): Promise<void> {
   await sql`
     INSERT INTO map_votes (session_id, user_id, user_name, map_id, voted_at)
     VALUES (${sessionId}, ${userId}, ${userName}, ${mapId}, CURRENT_TIMESTAMP)

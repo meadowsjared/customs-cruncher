@@ -479,6 +479,17 @@ export interface PlayerRelationStat {
   winRatePct: number
 }
 
+export interface PlayerPerformancePoint {
+  replayId: number
+  date: string
+  hero: string
+  map: string
+  win: boolean
+  kda: number
+  deaths: number
+  dpm: number
+}
+
 export interface PlayerProfileData {
   player: PlayerProfileSummary
   matches: PlayerProfileMatch[]
@@ -490,6 +501,7 @@ export interface PlayerProfileData {
   mapStats?: PlayerMapStat[]
   teammates?: PlayerRelationStat[]
   opponents?: PlayerRelationStat[]
+  performanceHistory?: PlayerPerformancePoint[]
 }
 
 export interface MapHeroStat {
@@ -574,8 +586,48 @@ export interface HeroProfileMatch {
   account_owner_row_id?: number | null
 }
 
+export interface HeroTalentTierItem {
+  key: string
+  tier: number
+  level: number
+  games: number
+  wins: number
+  pickRatePct: number
+  winRatePct: number
+}
+
+export interface HeroBuildStat {
+  talents: (string | null)[]
+  games: number
+  wins: number
+  pickRatePct: number
+  winRatePct: number
+}
+
+export interface HeroMapStat {
+  map: string
+  games: number
+  wins: number
+  losses: number
+  winRatePct: number
+  avgKda: number
+}
+
+export interface HeroMatchupStat {
+  hero: string
+  games: number
+  wins: number
+  losses: number
+  winRatePct: number
+}
+
 export interface HeroProfileData {
   hero: HeroProfileSummary
   matches: HeroProfileMatch[]
+  talentTiers?: HeroTalentTierItem[][]
+  popularBuilds?: HeroBuildStat[]
+  mapStats?: HeroMapStat[]
+  synergies?: HeroMatchupStat[]
+  counters?: HeroMatchupStat[]
 }
 

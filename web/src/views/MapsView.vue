@@ -101,7 +101,9 @@ onMounted(async () => {
           <div class="map-banner-overlay" />
           <div class="map-banner-content">
             <div>
-              <h2 class="map-title" @click="openMatchesForMap(m.map)">{{ m.map }}</h2>
+              <router-link :to="{ path: '/matches', query: { map: m.map } }" class="map-title-link">
+                <h2 class="map-title">{{ m.map }}</h2>
+              </router-link>
               <div class="map-badges">
                 <span class="badge-pill">{{ m.games }} Matches</span>
                 <span class="badge-pill">⏱ {{ formatDuration(m.avgLength) }} avg</span>
@@ -143,34 +145,32 @@ onMounted(async () => {
             <div v-if="m.topHeroes.length > 0" class="hero-group">
               <div class="hero-group-label">Most Played</div>
               <div class="hero-chips">
-                <button
+                <router-link
                   v-for="h in m.topHeroes"
                   :key="`top-${m.map}-${h.hero}`"
-                  type="button"
+                  :to="`/hero/${encodeURIComponent(h.hero)}`"
                   class="hero-chip"
-                  @click="openHero(h.hero)"
                 >
                   <img :src="getHeroImageUrl(h.hero)" :alt="h.hero" class="chip-avatar" @error="hideBrokenImage" />
                   <span class="chip-name">{{ h.hero }}</span>
                   <span class="chip-meta">{{ h.games }}g · {{ h.winRatePct }}%</span>
-                </button>
+                </router-link>
               </div>
             </div>
 
             <div v-if="m.highestWinRateHeroes.length > 0" class="hero-group">
               <div class="hero-group-label">Highest Win Rate</div>
               <div class="hero-chips">
-                <button
+                <router-link
                   v-for="h in m.highestWinRateHeroes"
                   :key="`wr-${m.map}-${h.hero}`"
-                  type="button"
+                  :to="`/hero/${encodeURIComponent(h.hero)}`"
                   class="hero-chip"
-                  @click="openHero(h.hero)"
                 >
                   <img :src="getHeroImageUrl(h.hero)" :alt="h.hero" class="chip-avatar" @error="hideBrokenImage" />
                   <span class="chip-name">{{ h.hero }}</span>
                   <span class="chip-meta wr-good">{{ h.winRatePct }}% ({{ h.games }}g)</span>
-                </button>
+                </router-link>
               </div>
             </div>
           </div>
@@ -412,11 +412,18 @@ onMounted(async () => {
   gap: 0.4rem;
 }
 
+.map-title-link {
+  text-decoration: none;
+  color: inherit;
+}
+
 .hero-chip {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
   padding: 0.25rem 0.5rem;
+  text-decoration: none;
+  color: inherit;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.08);

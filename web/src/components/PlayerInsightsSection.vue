@@ -80,12 +80,10 @@ function hideImg(event: Event) {
   }
 }
 
-function openPlayer(rel: PlayerRelationStat) {
-  if (rel.rowId) {
-    router.push(`/player/${rel.rowId}`)
-  } else if (rel.battleTag) {
-    router.push(`/player/${encodeURIComponent(rel.battleTag.replace('#', '-'))}`)
-  }
+function getPlayerRoute(rel: PlayerRelationStat): string {
+  if (rel.rowId) return `/player/${rel.rowId}`
+  if (rel.battleTag) return `/player/${encodeURIComponent(rel.battleTag.replace('#', '-'))}`
+  return '#'
 }
 </script>
 
@@ -165,12 +163,11 @@ function openPlayer(rel: PlayerRelationStat) {
         </div>
       </div>
       <div class="insight-list">
-        <button
+        <router-link
           v-for="t in sortedTeammates"
           :key="`ally-${t.battleTag}`"
-          type="button"
+          :to="getPlayerRoute(t)"
           class="relation-row"
-          @click="openPlayer(t)"
         >
           <div class="rel-left">
             <span class="row-name">{{ t.name }}</span>
@@ -179,7 +176,7 @@ function openPlayer(rel: PlayerRelationStat) {
           <span class="row-wr" :class="t.winRatePct >= 50 ? 'wr-good' : 'wr-bad'">
             {{ t.winRatePct }}%
           </span>
-        </button>
+        </router-link>
       </div>
     </div>
 
@@ -207,12 +204,11 @@ function openPlayer(rel: PlayerRelationStat) {
         </div>
       </div>
       <div class="insight-list">
-        <button
+        <router-link
           v-for="o in sortedOpponents"
           :key="`opp-${o.battleTag}`"
-          type="button"
+          :to="getPlayerRoute(o)"
           class="relation-row"
-          @click="openPlayer(o)"
         >
           <div class="rel-left">
             <span class="row-name">{{ o.name }}</span>
@@ -221,7 +217,7 @@ function openPlayer(rel: PlayerRelationStat) {
           <span class="row-wr" :class="o.winRatePct >= 50 ? 'wr-good' : 'wr-bad'">
             {{ o.winRatePct }}%
           </span>
-        </button>
+        </router-link>
       </div>
     </div>
   </div>
@@ -385,6 +381,8 @@ function openPlayer(rel: PlayerRelationStat) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  text-decoration: none;
+  color: inherit;
   gap: 0.6rem;
   padding: 0.5rem 0.65rem;
   border-radius: 8px;

@@ -113,10 +113,7 @@ export function resolveHeroName(rawOrCode?: string | null): string {
 }
 
 // Vite eager glob to bundle and hash all hero portraits from src/assets/heroes/
-const heroImages = import.meta.glob<string>(
-  '../assets/heroes/*.png',
-  { eager: true, import: 'default' }
-)
+const heroImages = import.meta.glob<string>('../assets/heroes/*.png', { eager: true, import: 'default' })
 
 export function formatDuration(seconds: number): string {
   if (!seconds || isNaN(seconds)) return '0:00'
@@ -161,26 +158,64 @@ export function formatNumber(num?: number): string {
   return new Intl.NumberFormat().format(Math.round(num))
 }
 
-export const ARAM_MAPS: readonly string[] = [
-  'Braxis Outpost',
-  'Industrial District',
-  'Lost Cavern',
-  'Silver City',
-]
+export const ARAM_MAPS: readonly string[] = ['Braxis Outpost', 'Industrial District', 'Lost Cavern', 'Silver City']
 
 export function isAramMap(mapName?: string | null): boolean {
   if (!mapName) return false
   return ARAM_MAPS.some(m => m.toLowerCase() === mapName.trim().toLowerCase())
 }
 
-export function getMapImageUrl(mapName: string): string {
-  if (!mapName) return ''
-  const filename = mapName
+export interface MinimapBounds {
+  minX: number
+  maxX: number
+  minY: number
+  maxY: number
+}
+
+const MINIMAP_CONFIGS: Record<string, MinimapBounds> = {
+  alterac_pass: { minX: -25, maxX: 272, minY: -19, maxY: 230 },
+  battlefield_of_eternity: { minX: 6, maxX: 243, minY: 35, maxY: 173 },
+  blackhearts_bay: { minX: 21.3, maxX: 231.9, minY: 39.1, maxY: 192.7 },
+  braxis_holdout: { minX: -13, maxX: 275, minY: -23, maxY: 247 },
+  braxis_outpost: { minX: 47.6, maxX: 200.9, minY: 72.4, maxY: 144.5 },
+  cursed_hollow: { minX: 3, maxX: 244, minY: 16, maxY: 198.5 },
+  dragon_shire: { minX: 0, maxX: 247, minY: 8, maxY: 190 },
+  garden_of_terror: { minX: -11, maxX: 257, minY: 30, maxY: 190 },
+  garden_of_terror_classic: { minX: 17.2, maxX: 226.7, minY: 28.9, maxY: 187.8 },
+  hanamura_temple: { minX: -11, maxX: 265, minY: 31, maxY: 230 },
+  haunted_mines: { minX: 17, maxX: 238, minY: 12, maxY: 244 },
+  industrial_district: { minX: 13.4, maxX: 206.9, minY: 61.4, maxY: 185.1 },
+  infernal_shrines: { minX: -1, maxX: 247, minY: 16, maxY: 188 },
+  lost_cavern: { minX: -2, maxX: 251, minY: 19, maxY: 208 },
+  silver_city: { minX: 41.1, maxX: 206.2, minY: 75.3, maxY: 132.4 },
+  sky_temple: { minX: 2, maxX: 246, minY: 16, maxY: 200 },
+  tomb_of_the_spider_queen: { minX: -11, maxX: 255, minY: 20, maxY: 187 },
+  towers_of_doom: { minX: -6, maxX: 247, minY: -35, maxY: 230 },
+  volskaya_foundry: { minX: 3, maxX: 245, minY: 5, maxY: 176.5 },
+  warhead_junction: { minX: -10, maxX: 263, minY: 2, maxY: 265 },
+}
+
+function normalizeMapSlug(mapName: string): string {
+  return mapName
     .toLowerCase()
     .replace(/'/g, '')
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')
-  return `/maps/${filename}.png`
+}
+
+export function getMapImageUrl(mapName: string): string {
+  if (!mapName) return ''
+  return `/maps/${normalizeMapSlug(mapName)}.png`
+}
+
+export function getMinimapImageUrl(mapName: string): string {
+  if (!mapName) return ''
+  return `/minimaps/${normalizeMapSlug(mapName)}.png`
+}
+
+export function getMinimapConfig(mapName: string): MinimapBounds | null {
+  if (!mapName) return null
+  return MINIMAP_CONFIGS[normalizeMapSlug(mapName)] || null
 }
 
 export function getHeroImageUrl(heroName?: string | null): string {
@@ -213,7 +248,9 @@ export interface TierTalentItem extends TalentInfo {
 
 export function getTierTalents(heroName?: string, tierIndexOrLevel?: number | string): TierTalentItem[] {
   if (!heroName) return []
-  const normHero = resolveHeroName(heroName).toLowerCase().replace(/[^a-z0-9]/g, '')
+  const normHero = resolveHeroName(heroName)
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
   const tierLevels = [1, 4, 7, 10, 13, 16, 20]
   let targetTierStr: string
   if (typeof tierIndexOrLevel === 'number' && tierIndexOrLevel >= 0 && tierIndexOrLevel < 7) {
@@ -319,14 +356,17 @@ export function formatTalentDescriptionHtml(description?: string): string {
   const sections = splitTalentDescriptionSections(description)
 
   return sections
-    .map((section) => {
+    .map(section => {
       const formatted = section
         .replace(/((?:Repeatable\s+)?Quest:)/g, `${QUEST_EXCLAMATION_SVG}<span class="tooltip-quest">$1</span>`)
         .replace(/(Reward:)/g, `${QUEST_EXCLAMATION_SVG}<span class="tooltip-reward">$1</span>`)
         .replace(/(Passive:)/g, '<span class="tooltip-passive">$1</span>')
         .replace(/(Active:)/g, '<span class="tooltip-active">$1</span>')
         .replace(/(Gambit:)/g, '<span class="tooltip-gambit">$1</span>')
-        .replace(/(\b(?:[0-9]+(?:\.[0-9]+)?%|\+[0-9]+%|[0-9]+(?:\.[0-9]+)?\s*(?:seconds?|sec)|[0-9]+\s*Mana)\b)/g, '<span class="tooltip-num">$1</span>')
+        .replace(
+          /(\b(?:[0-9]+(?:\.[0-9]+)?%|\+[0-9]+%|[0-9]+(?:\.[0-9]+)?\s*(?:seconds?|sec)|[0-9]+\s*Mana)\b)/g,
+          '<span class="tooltip-num">$1</span>'
+        )
       return `<div class="tooltip-desc-line">${formatted}</div>`
     })
     .join('')
@@ -367,7 +407,9 @@ export function getCorrelatedQuestStats(
   if (/regeneration globe|regen globe|\bglobes?\b/i.test(desc)) {
     const globes = gameStats.RegenGlobes || 0
     const targetMatches = Array.from(
-      desc.matchAll(/(?:gather(?:ing)?|collect(?:ing)?|upon gathering|after gathering|after collecting|every)\s+([0-9]+)\s+(?:regeneration\s+globes?|regen\s+globes?|globes?)/gi)
+      desc.matchAll(
+        /(?:gather(?:ing)?|collect(?:ing)?|upon gathering|after gathering|after collecting|every)\s+([0-9]+)\s+(?:regeneration\s+globes?|regen\s+globes?|globes?)/gi
+      )
     )
     let target: number | undefined
     if (targetMatches.length > 0) {
@@ -391,7 +433,9 @@ export function getCorrelatedQuestStats(
         target,
         completed,
         pct,
-        displayText: completed ? `${globes} / ${target} Globes (Completed ✓)` : `${globes} / ${target} Globes (${pct}%)`,
+        displayText: completed
+          ? `${globes} / ${target} Globes (Completed ✓)`
+          : `${globes} / ${target} Globes (${pct}%)`,
       })
     } else {
       results.push({
@@ -422,7 +466,9 @@ export function getCorrelatedQuestStats(
         target,
         completed,
         pct,
-        displayText: completed ? `${takedowns} / ${target} Takedowns (Completed ✓)` : `${takedowns} / ${target} Takedowns (${pct}%)`,
+        displayText: completed
+          ? `${takedowns} / ${target} Takedowns (Completed ✓)`
+          : `${takedowns} / ${target} Takedowns (${pct}%)`,
       })
     } else {
       results.push({
@@ -458,7 +504,19 @@ export function isTalentPicked(talent: { key: string; name: string }, pickedKey?
 
 export function getTalentBuildCodeFromTalents(
   hero: string,
-  talents: (string | undefined)[] | { Tier1Choice?: string; Tier2Choice?: string; Tier3Choice?: string; Tier4Choice?: string; Tier5Choice?: string; Tier6Choice?: string; Tier7Choice?: string } | null | undefined
+  talents:
+    | (string | undefined)[]
+    | {
+        Tier1Choice?: string
+        Tier2Choice?: string
+        Tier3Choice?: string
+        Tier4Choice?: string
+        Tier5Choice?: string
+        Tier6Choice?: string
+        Tier7Choice?: string
+      }
+    | null
+    | undefined
 ): string {
   if (!hero) return ''
   let talentList: (string | undefined)[]
@@ -486,7 +544,7 @@ export function getTalentBuildCodeFromTalents(
       continue
     }
     const tierTalents = getTierTalents(hero, tIdx)
-    const foundIdx = tierTalents.findIndex((t) => isTalentPicked(t, pickedKey))
+    const foundIdx = tierTalents.findIndex(t => isTalentPicked(t, pickedKey))
     if (foundIdx >= 0) {
       digits.push(foundIdx + 1)
     } else {
@@ -498,7 +556,18 @@ export function getTalentBuildCodeFromTalents(
   return `[T${digits.join('')},${heroClean}]`
 }
 
-export function getTalentBuildCode(player: { hero: string; gameStats?: { Tier1Talent?: number; Tier2Talent?: number; Tier3Talent?: number; Tier4Talent?: number; Tier5Talent?: number; Tier6Talent?: number; Tier7Talent?: number } }): string {
+export function getTalentBuildCode(player: {
+  hero: string
+  gameStats?: {
+    Tier1Talent?: number
+    Tier2Talent?: number
+    Tier3Talent?: number
+    Tier4Talent?: number
+    Tier5Talent?: number
+    Tier6Talent?: number
+    Tier7Talent?: number
+  }
+}): string {
   const stats = player.gameStats
   if (!stats) return ''
   const t1 = stats.Tier1Talent || 0

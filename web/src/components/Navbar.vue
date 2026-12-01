@@ -178,15 +178,17 @@ function handleBlur() {
           @blur="handleBlur"
         />
         <div v-if="showDropdown && searchResults.length > 0" class="nav-search-dropdown">
-          <div
+          <router-link
             v-for="item in searchResults"
             :key="item.rowId"
+            :to="`/player/${item.rowId}`"
             class="nav-search-item"
-            @mousedown.prevent="selectPlayer(item)"
+            @mousedown.prevent
+            @click="selectPlayer(item)"
           >
             <span class="nav-result-tag">{{ item.battleTag }}</span>
             <span v-if="item.isPrimary" class="nav-result-badge">Primary</span>
-          </div>
+          </router-link>
         </div>
       </div>
 
@@ -291,6 +293,8 @@ function handleBlur() {
   align-items: center;
   justify-content: space-between;
   padding: 0.55rem 0.75rem;
+  text-decoration: none;
+  color: inherit;
   cursor: pointer;
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
   transition: background 0.15s ease;

@@ -156,6 +156,17 @@ export interface PlayerRelationStat {
   winRatePct: number
 }
 
+export interface PlayerPerformancePoint {
+  replayId: number
+  date: string
+  hero: string
+  map: string
+  win: boolean
+  kda: number
+  deaths: number
+  dpm: number
+}
+
 export interface PlayerProfileResult {
   player: PlayerProfileSummary
   matches: PlayerProfileMatch[]
@@ -167,6 +178,7 @@ export interface PlayerProfileResult {
   mapStats?: PlayerMapStat[]
   teammates?: PlayerRelationStat[]
   opponents?: PlayerRelationStat[]
+  performanceHistory?: PlayerPerformancePoint[]
 }
 
 interface HotsAccountLookupRow {
@@ -484,8 +496,8 @@ export async function getPlayerProfile(
     .sort((a, b) => b.winRatePct - a.winRatePct || b.games - a.games)
     .slice(0, 5)
 
-  // Map Win-Rate Breakdown + Teammates / Rivals within active scope & filters
-  const [mapStatsRows, relationRows] = await Promise.all([
+  // Map Win-Rate Breakdown + Teammates / Rivals + Performance Trend within active scope & filters
+  const [mapStatsRows, relationRows, perfRows] = await Promise.all([
     sql<Array<{
       map: string
       games: number
@@ -593,6 +605,45 @@ export async function getPlayerProfile(
       HAVING COUNT(DISTINCT f.replay_id) >= 2
       ORDER BY COUNT(DISTINCT f.replay_id) DESC, SUM(CASE WHEN f.win THEN 1 ELSE 0 END) DESC
     `,
+    sql<Array<{
+      replay_id: number
+      date: Date | string
+      hero: string
+      map: string
+      win: boolean
+      kda: number
+      deaths: number
+      dpm: number
+    }>>`
+      WITH scoped_matches AS (
+        SELECT s.*
+        FROM mv_replay_player_stats s
+        JOIN replays r ON r.id = s.replay_id
+        LEFT JOIN LATERAL (
+          SELECT a.substitute_discord_id
+          FROM account_substitutions a
+          WHERE a.replay_id = s.replay_id
+            AND LOWER(a.hots_battle_tag) = LOWER(s.hots_battle_tag)
+          ORDER BY a.id DESC
+          LIMIT 1
+        ) sub ON TRUE
+        WHERE (s.mode = -1 OR r.guild_id IS NOT NULL)
+          AND ${buildOwnershipCondition(true)}
+        ORDER BY s.date DESC
+        LIMIT ${scopeLimit}
+      ),
+      filtered_matches AS (
+        SELECT *
+        FROM scoped_matches
+        WHERE 1=1
+          ${normHero ? sql`AND REGEXP_REPLACE(LOWER(hero), '[^a-z0-9]', '', 'g') = ${normHero}` : sql``}
+          ${heroSearchClean ? sql`AND REGEXP_REPLACE(LOWER(hero), '[^a-z0-9]', '', 'g') LIKE ${'%' + heroSearchClean + '%'}` : sql``}
+          ${outcome === 'win' ? sql`AND win = true` : outcome === 'loss' ? sql`AND win = false` : sql``}
+      )
+      SELECT replay_id, date, hero, map, win, kda, deaths, dpm
+      FROM filtered_matches
+      ORDER BY date ASC
+    `,
   ])
 
   const mapStats: PlayerMapStat[] = mapStatsRows.map((r) => {
@@ -649,6 +700,17 @@ export async function getPlayerProfile(
       })
       .slice(0, 15)
   }
+
+  const performanceHistory: PlayerPerformancePoint[] = perfRows.map(r => ({
+    replayId: Number(r.replay_id),
+    date: r.date instanceof Date ? r.date.toISOString() : String(r.date),
+    hero: r.hero,
+    map: r.map,
+    win: Boolean(r.win),
+    kda: Number(r.kda) || 0,
+    deaths: Number(r.deaths) || 0,
+    dpm: Number(r.dpm) || 0,
+  }))
 
   const teammates = sortRelations(allAllies, options?.teammateSort ?? 'wr', options?.teammateAsc ?? false)
   const opponents = sortRelations(allOpponents, options?.opponentSort ?? 'wr', options?.opponentAsc ?? false)
@@ -890,7 +952,46 @@ export async function getPlayerProfile(
         LIMIT 1
       `,
       mmrHistoryQuery,
-    ])
+      sql<Array<{
+      replay_id: number
+      date: Date | string
+      hero: string
+      map: string
+      win: boolean
+      kda: number
+      deaths: number
+      dpm: number
+    }>>`
+      WITH scoped_matches AS (
+        SELECT s.*
+        FROM mv_replay_player_stats s
+        JOIN replays r ON r.id = s.replay_id
+        LEFT JOIN LATERAL (
+          SELECT a.substitute_discord_id
+          FROM account_substitutions a
+          WHERE a.replay_id = s.replay_id
+            AND LOWER(a.hots_battle_tag) = LOWER(s.hots_battle_tag)
+          ORDER BY a.id DESC
+          LIMIT 1
+        ) sub ON TRUE
+        WHERE (s.mode = -1 OR r.guild_id IS NOT NULL)
+          AND ${buildOwnershipCondition(true)}
+        ORDER BY s.date DESC
+        LIMIT ${scopeLimit}
+      ),
+      filtered_matches AS (
+        SELECT *
+        FROM scoped_matches
+        WHERE 1=1
+          ${normHero ? sql`AND REGEXP_REPLACE(LOWER(hero), '[^a-z0-9]', '', 'g') = ${normHero}` : sql``}
+          ${heroSearchClean ? sql`AND REGEXP_REPLACE(LOWER(hero), '[^a-z0-9]', '', 'g') LIKE ${'%' + heroSearchClean + '%'}` : sql``}
+          ${outcome === 'win' ? sql`AND win = true` : outcome === 'loss' ? sql`AND win = false` : sql``}
+      )
+      SELECT replay_id, date, hero, map, win, kda, deaths, dpm
+      FROM filtered_matches
+      ORDER BY date ASC
+    `,
+  ])
     mmrInfo = mmrRows[0]
     mmrHistoryRows = historyRows
   } else if (primaryAccount.id) {
@@ -902,7 +1003,46 @@ export async function getPlayerProfile(
         LIMIT 1
       `,
       mmrHistoryQuery,
-    ])
+      sql<Array<{
+      replay_id: number
+      date: Date | string
+      hero: string
+      map: string
+      win: boolean
+      kda: number
+      deaths: number
+      dpm: number
+    }>>`
+      WITH scoped_matches AS (
+        SELECT s.*
+        FROM mv_replay_player_stats s
+        JOIN replays r ON r.id = s.replay_id
+        LEFT JOIN LATERAL (
+          SELECT a.substitute_discord_id
+          FROM account_substitutions a
+          WHERE a.replay_id = s.replay_id
+            AND LOWER(a.hots_battle_tag) = LOWER(s.hots_battle_tag)
+          ORDER BY a.id DESC
+          LIMIT 1
+        ) sub ON TRUE
+        WHERE (s.mode = -1 OR r.guild_id IS NOT NULL)
+          AND ${buildOwnershipCondition(true)}
+        ORDER BY s.date DESC
+        LIMIT ${scopeLimit}
+      ),
+      filtered_matches AS (
+        SELECT *
+        FROM scoped_matches
+        WHERE 1=1
+          ${normHero ? sql`AND REGEXP_REPLACE(LOWER(hero), '[^a-z0-9]', '', 'g') = ${normHero}` : sql``}
+          ${heroSearchClean ? sql`AND REGEXP_REPLACE(LOWER(hero), '[^a-z0-9]', '', 'g') LIKE ${'%' + heroSearchClean + '%'}` : sql``}
+          ${outcome === 'win' ? sql`AND win = true` : outcome === 'loss' ? sql`AND win = false` : sql``}
+      )
+      SELECT replay_id, date, hero, map, win, kda, deaths, dpm
+      FROM filtered_matches
+      ORDER BY date ASC
+    `,
+  ])
     mmrInfo = mmrRows[0]
     mmrHistoryRows = historyRows
   } else {
@@ -914,7 +1054,46 @@ export async function getPlayerProfile(
         LIMIT 1
       `,
       mmrHistoryQuery,
-    ])
+      sql<Array<{
+      replay_id: number
+      date: Date | string
+      hero: string
+      map: string
+      win: boolean
+      kda: number
+      deaths: number
+      dpm: number
+    }>>`
+      WITH scoped_matches AS (
+        SELECT s.*
+        FROM mv_replay_player_stats s
+        JOIN replays r ON r.id = s.replay_id
+        LEFT JOIN LATERAL (
+          SELECT a.substitute_discord_id
+          FROM account_substitutions a
+          WHERE a.replay_id = s.replay_id
+            AND LOWER(a.hots_battle_tag) = LOWER(s.hots_battle_tag)
+          ORDER BY a.id DESC
+          LIMIT 1
+        ) sub ON TRUE
+        WHERE (s.mode = -1 OR r.guild_id IS NOT NULL)
+          AND ${buildOwnershipCondition(true)}
+        ORDER BY s.date DESC
+        LIMIT ${scopeLimit}
+      ),
+      filtered_matches AS (
+        SELECT *
+        FROM scoped_matches
+        WHERE 1=1
+          ${normHero ? sql`AND REGEXP_REPLACE(LOWER(hero), '[^a-z0-9]', '', 'g') = ${normHero}` : sql``}
+          ${heroSearchClean ? sql`AND REGEXP_REPLACE(LOWER(hero), '[^a-z0-9]', '', 'g') LIKE ${'%' + heroSearchClean + '%'}` : sql``}
+          ${outcome === 'win' ? sql`AND win = true` : outcome === 'loss' ? sql`AND win = false` : sql``}
+      )
+      SELECT replay_id, date, hero, map, win, kda, deaths, dpm
+      FROM filtered_matches
+      ORDER BY date ASC
+    `,
+  ])
     mmrInfo = mmrRows[0]
     mmrHistoryRows = historyRows
   }
@@ -995,6 +1174,7 @@ export async function getPlayerProfile(
     mapStats,
     teammates,
     opponents,
+    performanceHistory,
   }
 }
 

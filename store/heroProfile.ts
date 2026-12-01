@@ -58,9 +58,49 @@ export interface HeroProfileMatch {
   account_owner_row_id?: number | null
 }
 
+export interface HeroTalentTierItem {
+  key: string
+  tier: number
+  level: number
+  games: number
+  wins: number
+  pickRatePct: number
+  winRatePct: number
+}
+
+export interface HeroBuildStat {
+  talents: (string | null)[]
+  games: number
+  wins: number
+  pickRatePct: number
+  winRatePct: number
+}
+
+export interface HeroMapStat {
+  map: string
+  games: number
+  wins: number
+  losses: number
+  winRatePct: number
+  avgKda: number
+}
+
+export interface HeroMatchupStat {
+  hero: string
+  games: number
+  wins: number
+  losses: number
+  winRatePct: number
+}
+
 export interface HeroProfileResult {
   hero: HeroProfileSummary
   matches: HeroProfileMatch[]
+  talentTiers?: HeroTalentTierItem[][]
+  popularBuilds?: HeroBuildStat[]
+  mapStats?: HeroMapStat[]
+  synergies?: HeroMatchupStat[]
+  counters?: HeroMatchupStat[]
 }
 
 interface RawHeroMatchRow {
@@ -218,6 +258,11 @@ export async function getHeroProfile(
   let sumDmgTaken = 0
   let sumXp = 0
 
+  const TIER_LEVELS = [1, 4, 7, 10, 13, 16, 20]
+  const tierMaps: Array<Map<string, { games: number; wins: number }>> = TIER_LEVELS.map(() => new Map())
+  const buildMap = new Map<string, { talents: (string | null)[]; games: number; wins: number }>()
+  const heroMapStats = new Map<string, { games: number; wins: number; kdaSum: number }>()
+
   const playerStatsMap = new Map<
     string,
     {
@@ -259,6 +304,43 @@ export async function getHeroProfile(
       playerEntry.rowId = m.player_row_id
     }
     playerStatsMap.set(btag, playerEntry)
+
+    // Map splits
+    const mEntry = heroMapStats.get(m.map) || { games: 0, wins: 0, kdaSum: 0 }
+    mEntry.games++
+    if (m.win) mEntry.wins++
+    mEntry.kdaSum += Number(m.kda) || 0
+    heroMapStats.set(m.map, mEntry)
+
+    // Talent tier & build aggregation
+    if (m.talents) {
+      const choices: Array<string | undefined> = [
+        m.talents.Tier1Choice,
+        m.talents.Tier2Choice,
+        m.talents.Tier3Choice,
+        m.talents.Tier4Choice,
+        m.talents.Tier5Choice,
+        m.talents.Tier6Choice,
+        m.talents.Tier7Choice,
+      ]
+      let chosenCount = 0
+      choices.forEach((key, idx) => {
+        if (!key) return
+        chosenCount++
+        const tEntry = tierMaps[idx].get(key) || { games: 0, wins: 0 }
+        tEntry.games++
+        if (m.win) tEntry.wins++
+        tierMaps[idx].set(key, tEntry)
+      })
+      if (chosenCount >= 5) {
+        const normChoices = choices.map(c => c || null)
+        const sig = normChoices.map(c => c || '-').join('|')
+        const bEntry = buildMap.get(sig) || { talents: normChoices, games: 0, wins: 0 }
+        bEntry.games++
+        if (m.win) bEntry.wins++
+        buildMap.set(sig, bEntry)
+      }
+    }
 
     formattedMatches.push({
       replay_id: m.replay_id,
@@ -312,6 +394,93 @@ export async function getHeroProfile(
   const avgDamageTaken = totalMatches > 0 ? Math.round(sumDmgTaken / totalMatches) : 0
   const avgXp = totalMatches > 0 ? Math.round(sumXp / totalMatches) : 0
 
+  const talentTiers: HeroTalentTierItem[][] = tierMaps.map((tMap, idx) => {
+    const tierTotal = Array.from(tMap.values()).reduce((acc, v) => acc + v.games, 0)
+    return Array.from(tMap.entries())
+      .map(([key, v]) => ({
+        key,
+        tier: idx + 1,
+        level: TIER_LEVELS[idx],
+        games: v.games,
+        wins: v.wins,
+        pickRatePct: tierTotal > 0 ? Number(((v.games / tierTotal) * 100).toFixed(1)) : 0,
+        winRatePct: v.games > 0 ? Number(((v.wins / v.games) * 100).toFixed(1)) : 0,
+      }))
+      .sort((a, b) => b.games - a.games || b.winRatePct - a.winRatePct)
+  })
+
+  const buildTotal = Array.from(buildMap.values()).reduce((acc, v) => acc + v.games, 0)
+  const popularBuilds: HeroBuildStat[] = Array.from(buildMap.values())
+    .map(b => ({
+      talents: b.talents,
+      games: b.games,
+      wins: b.wins,
+      pickRatePct: buildTotal > 0 ? Number(((b.games / buildTotal) * 100).toFixed(1)) : 0,
+      winRatePct: b.games > 0 ? Number(((b.wins / b.games) * 100).toFixed(1)) : 0,
+    }))
+    .sort((a, b) => b.games - a.games || b.winRatePct - a.winRatePct)
+    .slice(0, 6)
+
+  const mapStats: HeroMapStat[] = Array.from(heroMapStats.entries())
+    .map(([map, v]) => ({
+      map,
+      games: v.games,
+      wins: v.wins,
+      losses: v.games - v.wins,
+      winRatePct: v.games > 0 ? Number(((v.wins / v.games) * 100).toFixed(1)) : 0,
+      avgKda: v.games > 0 ? Number((v.kdaSum / v.games).toFixed(2)) : 0,
+    }))
+    .sort((a, b) => b.winRatePct - a.winRatePct || b.games - a.games)
+
+  const matchupRows = await sql<Array<{
+    is_ally: boolean
+    other_hero: string
+    games: number
+    wins: number
+  }>>`
+    SELECT
+      (other.win = s.win) AS is_ally,
+      other.hero AS other_hero,
+      COUNT(DISTINCT s.replay_id)::int AS games,
+      SUM(CASE WHEN s.win THEN 1 ELSE 0 END)::int AS wins
+    FROM mv_replay_player_stats s
+    JOIN replays r ON r.id = s.replay_id
+    JOIN mv_replay_player_stats other
+      ON other.replay_id = s.replay_id
+     AND other.toon_handle <> s.toon_handle
+    WHERE REGEXP_REPLACE(LOWER(s.hero), '[^a-z0-9]', '', 'g') = ${normalized}
+      ${modeCondition}
+      AND other.hero IS NOT NULL
+    GROUP BY (other.win = s.win), other.hero
+    HAVING COUNT(DISTINCT s.replay_id) >= 2
+  `
+
+  const rawAllies: HeroMatchupStat[] = []
+  const rawOpps: HeroMatchupStat[] = []
+  for (const mr of matchupRows) {
+    const g = Number(mr.games) || 0
+    const w = Number(mr.wins) || 0
+    const stat: HeroMatchupStat = {
+      hero: mr.other_hero,
+      games: g,
+      wins: w,
+      losses: g - w,
+      winRatePct: g > 0 ? Number(((w / g) * 100).toFixed(1)) : 0,
+    }
+    if (mr.is_ally) rawAllies.push(stat)
+    else rawOpps.push(stat)
+  }
+
+  const min3Allies = rawAllies.filter(a => a.games >= 3)
+  const synergies = [...(min3Allies.length >= 5 ? min3Allies : rawAllies)]
+    .sort((a, b) => b.winRatePct - a.winRatePct || b.games - a.games)
+    .slice(0, 10)
+
+  const min3Opps = rawOpps.filter(o => o.games >= 3)
+  const counters = [...(min3Opps.length >= 5 ? min3Opps : rawOpps)]
+    .sort((a, b) => a.winRatePct - b.winRatePct || b.games - a.games)
+    .slice(0, 10)
+
   return {
     hero: {
       hero: canonicalName,
@@ -329,6 +498,11 @@ export async function getHeroProfile(
       topPlayers,
     },
     matches: formattedMatches,
+    talentTiers,
+    popularBuilds,
+    mapStats,
+    synergies,
+    counters,
   }
 }
 
