@@ -794,10 +794,10 @@ const matchesRangeText = computed<string>(() => {
 
 const filterHeroStripSuffix = computed<string>(() => {
   if (effectiveLimit.value > 0) {
-    return ` (Last ${total.value || effectiveLimit.value})`
+    return `${effectiveLimit.value}+ games`
   }
   if (outcomeFilter.value !== 'all' || heroFilter.value.trim().length > 0) {
-    return ' (Filtered)'
+    return 'Filtered'
   }
   return ''
 })
@@ -1561,12 +1561,15 @@ onUnmounted(() => {
         </div>
 
         <!-- Hero Highlights Wrapper -->
-        <div v-if="displaySummary.topHeroes.length > 0 || (displaySummary.highestWinRateHeroes && displaySummary.highestWinRateHeroes.length > 0)"
+        <div v-if="effectiveLimit > 0 || displaySummary.topHeroes.length > 0 || (displaySummary.highestWinRateHeroes && displaySummary.highestWinRateHeroes.length > 0)"
              class="hero-strips-wrap">
           <!-- Top Heroes Strip -->
-          <div v-if="displaySummary.topHeroes.length > 0"
+          <div v-if="effectiveLimit > 0 || displaySummary.topHeroes.length > 0"
                class="top-heroes-section">
-            <span class="top-heroes-label">Most Played Heroes{{ filterHeroStripSuffix }}:</span>
+            <div class="top-heroes-label-col">
+              <span class="top-heroes-label">Most Played Heroes:</span>
+              <span v-if="filterHeroStripSuffix" class="top-heroes-sub">{{ filterHeroStripSuffix }}</span>
+            </div>
             <div class="top-heroes-chips">
               <router-link v-for="th in displaySummary.topHeroes"
                            :key="th.hero"
@@ -1584,13 +1587,19 @@ onUnmounted(() => {
                   {{ th.winRatePct }}%
                 </span>
               </router-link>
+              <span v-if="displaySummary.topHeroes.length === 0 && effectiveLimit > 0" class="top-heroes-sub">
+                None yet
+              </span>
             </div>
           </div>
 
           <!-- Highest Winrate Heroes Strip -->
-          <div v-if="displaySummary.highestWinRateHeroes && displaySummary.highestWinRateHeroes.length > 0"
+          <div v-if="effectiveLimit > 0 || (displaySummary.highestWinRateHeroes && displaySummary.highestWinRateHeroes.length > 0)"
                class="top-heroes-section winrate-heroes-section">
-            <span class="top-heroes-label">Highest Winrate Heroes{{ filterHeroStripSuffix }}:</span>
+            <div class="top-heroes-label-col">
+              <span class="top-heroes-label">Highest Winrate Heroes:</span>
+              <span v-if="filterHeroStripSuffix" class="top-heroes-sub">{{ filterHeroStripSuffix }}</span>
+            </div>
             <div class="top-heroes-chips">
               <router-link v-for="th in displaySummary.highestWinRateHeroes"
                            :key="th.hero"
@@ -1608,6 +1617,9 @@ onUnmounted(() => {
                   {{ th.winRatePct }}%
                 </span>
               </router-link>
+              <span v-if="displaySummary.highestWinRateHeroes.length === 0 && effectiveLimit > 0" class="top-heroes-sub">
+                None yet
+              </span>
             </div>
           </div>
         </div>
@@ -2744,11 +2756,23 @@ onUnmounted(() => {
   flex-wrap: wrap;
 }
 
+.top-heroes-label-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 170px;
+}
+
 .top-heroes-label {
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--text-dim);
-  min-width: 170px;
+}
+
+.top-heroes-sub {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  opacity: 0.8;
 }
 
 .winrate-heroes-section {

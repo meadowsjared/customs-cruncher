@@ -431,13 +431,15 @@ export async function getPlayerProfile(
   const avgDamageTaken = totalMatches > 0 ? Math.round(Number(summaryAggRow[0]?.avg_damage_taken) || 0) : 0
   const avgXp = totalMatches > 0 ? Math.round(Number(summaryAggRow[0]?.avg_xp) || 0) : 0
 
-  // 2. Hero breakdown within active filters & scope
+  // 2. Hero breakdown within active filters.
+  // When scopeLimit (Last X Matches) is active, evaluate across all matching games
+  // and require at least scopeLimit games for Most Played / Highest Winrate strips.
   const allHeroStatsRows = await sql<Array<{
     hero: string
     games: string
     wins: string
   }>>`
-    WITH scoped_matches AS (
+    WITH filtered_matches AS (
       SELECT s.*
       FROM mv_replay_player_stats s
       JOIN replays r ON r.id = s.replay_id
@@ -451,16 +453,9 @@ export async function getPlayerProfile(
       ) sub ON TRUE
       WHERE (s.mode = -1 OR r.guild_id IS NOT NULL)
         AND ${buildOwnershipCondition(true)}
-      ORDER BY s.date DESC
-      LIMIT ${scopeLimit}
-    ),
-    filtered_matches AS (
-      SELECT *
-      FROM scoped_matches
-      WHERE 1=1
-        ${normHero ? sql`AND REGEXP_REPLACE(LOWER(hero), '[^a-z0-9]', '', 'g') = ${normHero}` : sql``}
-        ${heroSearchClean ? sql`AND REGEXP_REPLACE(LOWER(hero), '[^a-z0-9]', '', 'g') LIKE ${'%' + heroSearchClean + '%'}` : sql``}
-        ${outcome === 'win' ? sql`AND win = true` : outcome === 'loss' ? sql`AND win = false` : sql``}
+        ${normHero ? sql`AND REGEXP_REPLACE(LOWER(s.hero), '[^a-z0-9]', '', 'g') = ${normHero}` : sql``}
+        ${heroSearchClean ? sql`AND REGEXP_REPLACE(LOWER(s.hero), '[^a-z0-9]', '', 'g') LIKE ${'%' + heroSearchClean + '%'}` : sql``}
+        ${outcome === 'win' ? sql`AND s.win = true` : outcome === 'loss' ? sql`AND s.win = false` : sql``}
     )
     SELECT
       hero,
@@ -468,7 +463,7 @@ export async function getPlayerProfile(
       SUM(CASE WHEN win THEN 1 ELSE 0 END) as wins
     FROM filtered_matches
     GROUP BY hero
-    ORDER BY COUNT(*) DESC
+    ORDER BY COUNT(*) DESC, SUM(CASE WHEN win THEN 1 ELSE 0 END) DESC
   `
 
   const allHeroStats: PlayerProfileTopHero[] = allHeroStatsRows.map(r => {
@@ -482,14 +477,18 @@ export async function getPlayerProfile(
     }
   })
 
-  const topHeroes = allHeroStats.slice(0, 5)
+  const eligibleHeroes = scopeLimit ? allHeroStats.filter(h => h.games >= scopeLimit) : allHeroStats
+  const topHeroes = eligibleHeroes.slice(0, 5)
 
-  let eligibleForWinrate = allHeroStats.filter(h => h.games >= 3)
-  if (eligibleForWinrate.length < 3) {
-    eligibleForWinrate = allHeroStats.filter(h => h.games >= 2)
-  }
-  if (eligibleForWinrate.length < 3) {
-    eligibleForWinrate = allHeroStats
+  let eligibleForWinrate = eligibleHeroes
+  if (!scopeLimit) {
+    eligibleForWinrate = allHeroStats.filter(h => h.games >= 3)
+    if (eligibleForWinrate.length < 3) {
+      eligibleForWinrate = allHeroStats.filter(h => h.games >= 2)
+    }
+    if (eligibleForWinrate.length < 3) {
+      eligibleForWinrate = allHeroStats
+    }
   }
 
   const highestWinRateHeroes = [...eligibleForWinrate]
