@@ -33,7 +33,7 @@ export const ARAM_MAPS: ReadonlySet<string> = new Set([
   'Industrial District',
 ])
 
-/** HotS game mode constants (matching @meadowsjared/hots-parser). */
+/** HotS game mode constants (matching hots-parser). */
 export const HOTS_MODE_CUSTOM = -1
 export const HOTS_MODE_QUICK_MATCH = 50001
 export const HOTS_MODE_BRAWL = 50031
@@ -342,9 +342,7 @@ export function calculateSeededTeamElo(input: EloCalculationInput): EloCalculati
       skippedMatchCount += 1
       for (const participant of allParticipants) {
         const displayPre =
-          participant.state.hasKnownSeed || participant.state.eloGames > 0
-            ? Math.round(participant.state.rating)
-            : 0
+          participant.state.hasKnownSeed || participant.state.eloGames > 0 ? Math.round(participant.state.rating) : 0
         matchRatings.push({
           replayId: match.replayId,
           battleTagLower: participant.battleTagLower,
@@ -398,8 +396,7 @@ export function calculateSeededTeamElo(input: EloCalculationInput): EloCalculati
   const playerRatings: ComputedPlayerElo[] = []
   for (const state of states.values()) {
     const eloMmr = state.hasKnownSeed || state.eloGames > 0 ? Math.round(state.rating) : 0
-    const customWinRate =
-      state.customGames > 0 ? Math.round((state.customWins / state.customGames) * 1000) / 10 : 50.0
+    const customWinRate = state.customGames > 0 ? Math.round((state.customWins / state.customGames) * 1000) / 10 : 50.0
 
     playerRatings.push({
       playerKey: state.playerKey,

@@ -30,10 +30,7 @@ type HeroProtocolDetails = {
  * - Solo queue: `[0x20][tagByteLen][tagBytes]`
  * - Partied:    `[0x10][8-byte partyId][tagByteLen][tagBytes]`
  */
-export function extractPartyIdsFromBattleLobby(
-  lobbyBuf: Buffer,
-  battleTags: string[]
-): Map<string, string | null> {
+export function extractPartyIdsFromBattleLobby(lobbyBuf: Buffer, battleTags: string[]): Map<string, string | null> {
   const result = new Map<string, string | null>()
   let searchFrom = 0
   for (const tag of battleTags) {
@@ -65,7 +62,7 @@ export function parseReplaySync(file: string): ReplayData | null {
   try {
     const Parser: {
       processReplay: (filePath: string, options: { overrideVerifiedBuild: boolean }) => HotSReplayObject | null
-    } = require('@meadowsjared/hots-parser')
+    } = require('hots-parser')
     const replay = Parser.processReplay(file, {
       overrideVerifiedBuild: true,
     })
@@ -92,7 +89,7 @@ export function parseReplaySync(file: string): ReplayData | null {
     const players = Object.values(replay.players)
 
     // Always sync authoritative hero names from DETAILS (Blizzard replay header)
-    // because @meadowsjared/hots-parser TrackerEvent 4002 often overwrites heroes with draft/ARAM pre-selection slots
+    // because hots-parser TrackerEvent 4002 often overwrites heroes with draft/ARAM pre-selection slots
     try {
       const heroprotocol: {
         DETAILS: string
@@ -100,8 +97,7 @@ export function parseReplaySync(file: string): ReplayData | null {
         get: (part: string, filePath: string) => unknown
       } = require('heroprotocol')
       const rawDetails = heroprotocol.get(heroprotocol.DETAILS, file)
-      const details: HeroProtocolDetails | null =
-        rawDetails && typeof rawDetails === 'object' ? rawDetails : null
+      const details: HeroProtocolDetails | null = rawDetails && typeof rawDetails === 'object' ? rawDetails : null
       if (details && Array.isArray(details.m_playerList)) {
         for (const player of players) {
           const match = details.m_playerList.find(p => {

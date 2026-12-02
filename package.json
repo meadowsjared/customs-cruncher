@@ -38,10 +38,10 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
-    "@meadowsjared/hots-parser": "github:meadowsjared/hots-parser-fork",
     "csv-parse": "^7.0.3",
     "discord.js": "^14.28.1",
     "dotenv": "^18.0.10",
+    "hots-parser": "^7.56.1",
     "postgres": "^4.1.1",
     "puppeteer": "^25.18.1",
     "puppeteer-real-browser": "^1.4.4",
