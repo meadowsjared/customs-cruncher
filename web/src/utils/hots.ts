@@ -186,7 +186,7 @@ const MINIMAP_CONFIGS: Record<string, MinimapBounds> = {
   haunted_mines: { minX: 17, maxX: 238, minY: 12, maxY: 244 },
   industrial_district: { minX: 13.4, maxX: 206.9, minY: 61.4, maxY: 185.1 },
   infernal_shrines: { minX: -1, maxX: 247, minY: 16, maxY: 188 },
-  lost_cavern: { minX: -2, maxX: 251, minY: 19, maxY: 208 },
+  lost_cavern: { minX: 1, maxX: 246, minY: 5, maxY: 208 },
   silver_city: { minX: 41.1, maxX: 206.2, minY: 75.3, maxY: 132.4 },
   sky_temple: { minX: 2, maxX: 246, minY: 16, maxY: 200 },
   tomb_of_the_spider_queen: { minX: -11, maxX: 255, minY: 20, maxY: 187 },
