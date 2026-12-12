@@ -824,6 +824,14 @@ export async function getPlayerProfile(
         SELECT s.replay_id, s.toon_handle, s.hero, s.win, s.date
         FROM mv_replay_player_stats s
         JOIN replays r ON r.id = s.replay_id
+        LEFT JOIN LATERAL (
+          SELECT a.substitute_discord_id, a.original_discord_id
+          FROM account_substitutions a
+          WHERE a.replay_id = s.replay_id
+            AND LOWER(a.hots_battle_tag) = LOWER(s.hots_battle_tag)
+          ORDER BY a.id DESC
+          LIMIT 1
+        ) sub ON TRUE
         WHERE (s.mode = -1 OR r.guild_id IS NOT NULL)
           AND ${buildOwnershipCondition(true)}
         ORDER BY s.date DESC
