@@ -620,17 +620,35 @@ export function createServer(): http.Server {
                 mmr: number
                 mmr_delta: number | null
               }[]>`
-                WITH account_details AS (
+                WITH replay_subs AS (
+                  SELECT DISTINCT ON (LOWER(a.hots_battle_tag))
+                    LOWER(a.hots_battle_tag) AS battle_tag_lower,
+                    a.substitute_discord_id
+                  FROM account_substitutions a
+                  WHERE a.replay_id = ${replayId}
+                  ORDER BY LOWER(a.hots_battle_tag), a.id DESC
+                ),
+                replay_elo AS (
+                  SELECT *
+                  FROM replay_player_elo
+                  WHERE replay_id = ${replayId}
+                ),
+                account_details AS (
                   SELECT DISTINCT ON (LOWER(ha.hots_battle_tag))
                     ha.id AS hots_account_id,
-                    ha.discord_id,
+                    COALESCE(rs.substitute_discord_id, ha.discord_id) AS discord_id,
                     LOWER(ha.hots_battle_tag) AS battle_tag_lower,
                     GREATEST(ha.hp_qm_mmr, ha.hp_sl_mmr, ha.hp_ar_mmr, 0) AS account_mmr,
                     COALESCE(p.adjustment, 0) AS adjustment
                   FROM hots_accounts ha
-                  LEFT JOIN players p ON p.discord_id = ha.discord_id
+                  LEFT JOIN replay_subs rs ON rs.battle_tag_lower = LOWER(ha.hots_battle_tag)
+                  LEFT JOIN players p ON p.discord_id = COALESCE(rs.substitute_discord_id, ha.discord_id)
                   WHERE LOWER(ha.hots_battle_tag) IN ${sql(tags)}
-                  ORDER BY LOWER(ha.hots_battle_tag), (ha.owner_discord_id IS NULL) DESC, ha.id ASC
+                  ORDER BY
+                    LOWER(ha.hots_battle_tag),
+                    (ha.discord_id = rs.substitute_discord_id) DESC NULLS LAST,
+                    (ha.owner_discord_id IS NULL) DESC,
+                    ha.id ASC
                 ),
                 discord_best AS (
                   SELECT
@@ -655,9 +673,8 @@ export function createServer(): http.Server {
                   )::integer AS mmr,
                   CASE WHEN rpe.is_rated THEN rpe.mmr_delta ELSE NULL END AS mmr_delta
                 FROM account_details ad
-                FULL OUTER JOIN replay_player_elo rpe
-                  ON rpe.replay_id = ${replayId}
-                  AND rpe.battle_tag_lower = ad.battle_tag_lower
+                FULL OUTER JOIN replay_elo rpe
+                  ON rpe.battle_tag_lower = ad.battle_tag_lower
                 LEFT JOIN discord_best db ON db.discord_id = ad.discord_id
                 WHERE COALESCE(rpe.battle_tag_lower, ad.battle_tag_lower) IN ${sql(tags)}
               `
