@@ -1,6 +1,6 @@
 {
   "name": "customs-cruncher",
-  "version": "6.4.6",
+  "version": "6.4.7",
   "main": "index.ts",
   "type": "module",
   "scripts": {
