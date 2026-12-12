@@ -46,7 +46,7 @@
     "dotenv": "^18.0.10",
     "hots-parser": "^7.56.2",
     "postgres": "^4.3.0",
-    "puppeteer": "^25.19.0",
+    "puppeteer": "^26.1.0",
     "puppeteer-real-browser": "^1.4.4",
     "regenerator-runtime": "^0.14.1",
     "sharp": "^0.35.6",
