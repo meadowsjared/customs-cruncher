@@ -277,6 +277,13 @@ export interface ReplayDetail {
   first_keep?: number | null
   first_fort_win?: boolean
   first_keep_win?: boolean
+  version?: {
+    m_major?: number
+    m_minor?: number
+    m_revision?: number
+    m_build?: number
+    m_baseBuild?: number
+  } | null
   teams: Record<string, TeamStats>
   players: Record<string, ReplayPlayer>
   player_ids?: string[]

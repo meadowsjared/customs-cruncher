@@ -1,5 +1,5 @@
+import { reactive } from 'vue'
 import heroMapping from '../assets/heroes/heroes.json'
-import talentsData from '../assets/talents/talents.json'
 
 export interface TalentInfo {
   name: string
@@ -8,10 +8,49 @@ export interface TalentInfo {
   tier: string | number
   type: string
   hero: string
+  build?: number
 }
 
 const heroMap: Record<string, string> = heroMapping
-const talentsMap: Record<string, TalentInfo> = talentsData
+const talentsByBuild = reactive<Record<string, Record<string, TalentInfo>>>({})
+const inflightTalentLoads = new Map<string, Promise<void>>()
+
+function normalizeBuildKey(build?: number | null): string {
+  return typeof build === 'number' && Number.isFinite(build) && build > 0
+    ? String(Math.floor(build))
+    : 'latest'
+}
+
+export async function loadTalents(build?: number | null): Promise<void> {
+  const key = normalizeBuildKey(build)
+  if (talentsByBuild[key]) return
+  const existing = inflightTalentLoads.get(key)
+  if (existing) return existing
+
+  const promise = (async () => {
+    try {
+      const url = key === 'latest' ? '/api/talents' : `/api/talents?build=${encodeURIComponent(key)}`
+      const res = await fetch(url)
+      if (!res.ok) return
+      const data: { talents?: Record<string, TalentInfo> } = await res.json()
+      if (data.talents) {
+        talentsByBuild[key] = data.talents
+      }
+    } catch (err) {
+      console.error(`Failed to load talents (${key}):`, err)
+    } finally {
+      inflightTalentLoads.delete(key)
+    }
+  })()
+
+  inflightTalentLoads.set(key, promise)
+  return promise
+}
+
+function getTalentsMap(build?: number | null): Record<string, TalentInfo> {
+  const key = normalizeBuildKey(build)
+  return talentsByBuild[key] || talentsByBuild.latest || {}
+}
 
 const heroAttrMap: Record<string, string> = {
   Abat: 'Abathur',
@@ -237,16 +276,20 @@ export function getHeroImageUrl(heroName?: string | null): string {
   return `/heroes/${cleaned}.png`
 }
 
-export function getTalentInfo(talentKey?: string): TalentInfo | undefined {
+export function getTalentInfo(talentKey?: string, build?: number | null): TalentInfo | undefined {
   if (!talentKey) return undefined
-  return talentsMap[talentKey]
+  return getTalentsMap(build)[talentKey]
 }
 
 export interface TierTalentItem extends TalentInfo {
   key: string
 }
 
-export function getTierTalents(heroName?: string, tierIndexOrLevel?: number | string): TierTalentItem[] {
+export function getTierTalents(
+  heroName?: string,
+  tierIndexOrLevel?: number | string,
+  build?: number | null,
+): TierTalentItem[] {
   if (!heroName) return []
   const normHero = resolveHeroName(heroName)
     .toLowerCase()
@@ -261,8 +304,9 @@ export function getTierTalents(heroName?: string, tierIndexOrLevel?: number | st
 
   const results: TierTalentItem[] = []
   const seenNames = new Set<string>()
+  const map = getTalentsMap(build)
 
-  for (const [key, t] of Object.entries(talentsMap)) {
+  for (const [key, t] of Object.entries(map)) {
     if (String(t.tier) === targetTierStr) {
       const tHeroNorm = t.hero.toLowerCase().replace(/[^a-z0-9]/g, '')
       if (tHeroNorm === normHero && !seenNames.has(t.name)) {
@@ -275,18 +319,18 @@ export function getTierTalents(heroName?: string, tierIndexOrLevel?: number | st
   return results
 }
 
-export function getTalentImageUrl(talentKey?: string): string {
+export function getTalentImageUrl(talentKey?: string, build?: number | null): string {
   if (!talentKey) return ''
-  const info = talentsMap[talentKey]
+  const info = getTalentsMap(build)[talentKey]
   if (info && info.icon) {
     return `/talents/${info.icon}`
   }
   return `/talents/${talentKey}.png`
 }
 
-export function formatTalentName(talentKey?: string): string {
+export function formatTalentName(talentKey?: string, build?: number | null): string {
   if (!talentKey) return ''
-  const info = talentsMap[talentKey]
+  const info = getTalentsMap(build)[talentKey]
   if (info && info.name) {
     return info.name
   }
@@ -332,11 +376,11 @@ export function splitTalentDescriptionSections(description?: string): string[] {
   return sections
 }
 
-export function getTalentTooltip(talentKey?: string, tierIndex: number = 0): string {
+export function getTalentTooltip(talentKey?: string, tierIndex: number = 0, build?: number | null): string {
   const level = [1, 4, 7, 10, 13, 16, 20][tierIndex] || 1
   if (!talentKey) return `Level ${level}: Not reached or unselected`
-  const info = talentsMap[talentKey]
-  if (!info) return `Level ${level}: ${formatTalentName(talentKey)}`
+  const info = getTalentsMap(build)[talentKey]
+  if (!info) return `Level ${level}: ${formatTalentName(talentKey, build)}`
   const typeStr = info.type ? ` [${info.type}]` : ''
   const sections = splitTalentDescriptionSections(info.description)
   const desc = sections.length > 0 ? `\n\n${sections.join('\n')}` : ''
@@ -382,21 +426,22 @@ export interface CorrelatedQuestStat {
   displayText: string
 }
 
-export function isQuestTalent(talentKey?: string): boolean {
+export function isQuestTalent(talentKey?: string, build?: number | null): boolean {
   if (!talentKey) return false
-  const info = talentsMap[talentKey]
+  const info = getTalentsMap(build)[talentKey]
   if (!info || !info.description) return false
   return /(?:^|\s+)((?:Repeatable\s+)?Quest:)/i.test(info.description)
 }
 
 export function getCorrelatedQuestStats(
   talentKey?: string,
-  gameStats?: { RegenGlobes?: number; Takedowns?: number; MinionKills?: number }
+  gameStats?: { RegenGlobes?: number; Takedowns?: number; MinionKills?: number },
+  build?: number | null,
 ): CorrelatedQuestStat[] {
   if (!talentKey || !gameStats) return []
-  const info = talentsMap[talentKey]
+  const info = getTalentsMap(build)[talentKey]
   if (!info || !info.description) return []
-  const desc = info.description
+  const desc: string = info.description
 
   const isQuest = /(?:^|\s+)((?:Repeatable\s+)?Quest:)/i.test(desc)
   if (!isQuest) return []
@@ -494,12 +539,16 @@ export function getCorrelatedQuestStats(
   return results
 }
 
-export function isTalentPicked(talent: { key: string; name: string }, pickedKey?: string): boolean {
+export function isTalentPicked(
+  talent: { key: string; name: string },
+  pickedKey?: string,
+  build?: number | null,
+): boolean {
   if (!pickedKey) return false
   if (talent.key === pickedKey) return true
-  const pickedInfo = getTalentInfo(pickedKey)
+  const pickedInfo = getTalentInfo(pickedKey, build)
   if (pickedInfo && pickedInfo.name.toLowerCase() === talent.name.toLowerCase()) return true
-  return formatTalentName(pickedKey).toLowerCase() === talent.name.toLowerCase()
+  return formatTalentName(pickedKey, build).toLowerCase() === talent.name.toLowerCase()
 }
 
 export function getTalentBuildCodeFromTalents(
@@ -516,7 +565,8 @@ export function getTalentBuildCodeFromTalents(
         Tier7Choice?: string
       }
     | null
-    | undefined
+    | undefined,
+  build?: number | null,
 ): string {
   if (!hero) return ''
   let talentList: (string | undefined)[]
@@ -543,8 +593,8 @@ export function getTalentBuildCodeFromTalents(
       digits.push(0)
       continue
     }
-    const tierTalents = getTierTalents(hero, tIdx)
-    const foundIdx = tierTalents.findIndex(t => isTalentPicked(t, pickedKey))
+    const tierTalents = getTierTalents(hero, tIdx, build)
+    const foundIdx = tierTalents.findIndex(t => isTalentPicked(t, pickedKey, build))
     if (foundIdx >= 0) {
       digits.push(foundIdx + 1)
     } else {

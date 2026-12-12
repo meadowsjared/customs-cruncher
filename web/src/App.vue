@@ -1,6 +1,12 @@
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import { RouterView } from 'vue-router'
 import Navbar from './components/Navbar.vue'
+import { loadTalents } from './utils/hots'
+
+onMounted(() => {
+  void loadTalents()
+})
 </script>
 
 <template>

@@ -6,6 +6,7 @@ import { getPlayerAggregatedStats, getPlayerMatchHistory } from '../store/player
 import { searchPlayers, getPlayerProfile } from '../store/playerProfile'
 import { getHeroProfile } from '../store/heroProfile'
 import { getBattlegroundStats } from '../store/mapStats'
+import { getTalentsForBuild, seedTalentsFromJsonIfEmpty } from '../store/talents'
 import { resolveOgMetadata, injectOgTags } from './ogTags'
 import {
   checkAdminGateSlug,
@@ -210,11 +211,27 @@ export function createServer(): http.Server {
         }
       }
 
-      // Talent images shortcut: /api/talents/:filename or /talents/:filename
+      // GET /api/talents - Versioned talent metadata (optional ?build=97771)
+      if (pathname === '/api/talents') {
+        const buildParam = urlObj.searchParams.get('build')
+        const parsedBuild = buildParam ? Number(buildParam) : null
+        const targetBuild = parsedBuild != null && Number.isFinite(parsedBuild) && parsedBuild > 0
+          ? Math.floor(parsedBuild)
+          : null
+        const talents = await getTalentsForBuild(targetBuild)
+        sendJson(res, 200, { build: targetBuild, talents })
+        return
+      }
+
+      // Talent images shortcut: /api/talents/<relPath> or /talents/<relPath> (supports build subfolders)
       if (pathname.startsWith('/api/talents/') || pathname.startsWith('/talents/')) {
-        const filename = path.basename(pathname)
-        const filePath = path.join(assetsTalentsDir, filename)
-        if (fs.existsSync(filePath)) {
+        const relPath = pathname.replace(/^\/(?:api\/)?talents\//, '').replace(/^\/+/, '')
+        const filePath = path.resolve(assetsTalentsDir, relPath)
+        if (
+          filePath.startsWith(assetsTalentsDir + path.sep) &&
+          fs.existsSync(filePath) &&
+          fs.statSync(filePath).isFile()
+        ) {
           sendFile(res, filePath, isHead)
           return
         }
@@ -1002,6 +1019,10 @@ export async function startWebServer(port = WEB_PORT): Promise<http.Server> {
   if (serverInstance) {
     return serverInstance
   }
+
+  void seedTalentsFromJsonIfEmpty().catch(err => {
+    console.error('[WebServer] Failed to seed talents table:', err)
+  })
 
   const server = createServer()
   return new Promise((resolve, reject) => {

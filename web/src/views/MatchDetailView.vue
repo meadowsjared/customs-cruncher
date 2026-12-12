@@ -15,19 +15,20 @@ import {
   getTalentInfo,
   getTalentImageUrl,
   formatTalentName,
-  getTalentTooltip,
   getTalentBuildCode,
   resolveHeroName,
   formatTalentDescriptionHtml,
   isQuestTalent,
   getCorrelatedQuestStats,
   getTierTalents,
+  loadTalents,
 } from '../utils/hots'
 
 const route = useRoute()
 const router = useRouter()
 
 const match = ref<ReplayDetail | null>(null)
+const matchBuild = computed(() => match.value?.version?.m_baseBuild ?? match.value?.version?.m_build ?? null)
 const servers = ref<ServerInfo[]>([])
 const loading = ref(true)
 
@@ -274,10 +275,10 @@ const playerCombatBadgesMap = computed<Map<string, PlayerCombatBadge[]>>(() => {
     const firstTd = sortedTds[0]
     const victimPlayer = firstTd?.victim
       ? allPlayers.find(
-          (p) =>
-            (firstTd.victim.player && p.ToonHandle === firstTd.victim.player) ||
-            (firstTd.victim.hero && p.hero === firstTd.victim.hero)
-        )
+        (p) =>
+          (firstTd.victim.player && p.ToonHandle === firstTd.victim.player) ||
+          (firstTd.victim.hero && p.hero === firstTd.victim.hero)
+      )
       : null
     const killerTeam = victimPlayer ? (victimPlayer.team === 0 ? 1 : 0) : null
 
@@ -367,10 +368,10 @@ const playerCombatBadgesMap = computed<Map<string, PlayerCombatBadge[]>>(() => {
         const teamTds = sortedTds.filter((td) => {
           const victim = td.victim
             ? allPlayers.find(
-                (vp) =>
-                  (td.victim.player && vp.ToonHandle === td.victim.player) ||
-                  (td.victim.hero && vp.hero === td.victim.hero)
-              )
+              (vp) =>
+                (td.victim.player && vp.ToonHandle === td.victim.player) ||
+                (td.victim.hero && vp.hero === td.victim.hero)
+            )
             : null
           return victim ? victim.team !== kTeam : false
         })
@@ -639,7 +640,7 @@ const expandedTier = ref<ExpandedTierState>({
 
 function openExpandedTier(talentKey?: string, tierIndex: number = 0, player?: ReplayPlayer) {
   hideTalentTooltip()
-  const hero = getTalentInfo(talentKey)?.hero || player?.hero || ''
+  const hero = getTalentInfo(talentKey, matchBuild.value)?.hero || player?.hero || ''
   expandedTier.value = {
     visible: true,
     heroName: hero,
@@ -664,7 +665,7 @@ function switchExpandedTier(newTierIndex: number) {
 function isTalentPicked(talent: { key: string; name: string }, pickedKey?: string): boolean {
   if (!pickedKey) return false
   if (talent.key === pickedKey) return true
-  const pickedInfo = getTalentInfo(pickedKey)
+  const pickedInfo = getTalentInfo(pickedKey, matchBuild.value)
   if (pickedInfo && pickedInfo.name.toLowerCase() === talent.name.toLowerCase()) return true
   return formatTalentName(pickedKey).toLowerCase() === talent.name.toLowerCase()
 }
@@ -890,6 +891,7 @@ async function fetchMatchDetail() {
     const text = await res.text()
     const data: ReplayDetail = JSON.parse(text)
     match.value = data
+    void loadTalents(data.version?.m_baseBuild ?? data.version?.m_build ?? null)
 
     await nextTick()
     const highlightedEl = document.querySelector('.highlighted-row')
@@ -1128,16 +1130,20 @@ onUnmounted(() => {
           <div class="banner-left">
             <div class="banner-title-row">
               <span class="match-id-pill">MATCH #{{ match.id }}</span>
-              <span v-if="isAramMap(match.map)" class="aram-badge">ARAM</span>
-              <span class="server-badge" :class="{ 'unassigned-badge': !match.guild_id }">
+              <span v-if="isAramMap(match.map)"
+                    class="aram-badge">ARAM</span>
+              <span class="server-badge"
+                    :class="{ 'unassigned-badge': !match.guild_id }">
                 {{ getServerName(match.guild_id) }}
               </span>
             </div>
             <h1 class="banner-map-title">{{ match.map }}</h1>
             <div class="banner-meta-row">
               <span class="meta-item">⏱️ {{ formatDuration(match.length) }}</span>
-              <span class="meta-item" :title="formatDateFull(match.date)">📅 {{ formatDateRelative(match.date) }}</span>
-              <span class="meta-item" :title="formatDateFull(match.date)">📍 {{ new Date(match.date).toLocaleDateString() }}</span>
+              <span class="meta-item"
+                    :title="formatDateFull(match.date)">📅 {{ formatDateRelative(match.date) }}</span>
+              <span class="meta-item"
+                    :title="formatDateFull(match.date)">📍 {{ new Date(match.date).toLocaleDateString() }}</span>
             </div>
           </div>
 
@@ -1176,15 +1182,13 @@ onUnmounted(() => {
 
       <!-- Category Navigation Tabs -->
       <div class="tabs-nav">
-        <router-link
-          v-for="tab in TABS"
-          :key="tab.id"
-          :to="getTabLocation(tab.id)"
-          replace
-          class="tab-btn"
-          :class="{ active: activeTab === tab.id }"
-          @click="activeTab = tab.id"
-        >
+        <router-link v-for="tab in TABS"
+                     :key="tab.id"
+                     :to="getTabLocation(tab.id)"
+                     replace
+                     class="tab-btn"
+                     :class="{ active: activeTab === tab.id }"
+                     @click="activeTab = tab.id">
           <span>{{ tab.icon }}</span>
           <span>{{ tab.label }}</span>
         </router-link>
@@ -1412,7 +1416,8 @@ onUnmounted(() => {
               <tbody>
                 <template v-for="p in team0Players"
                           :key="p.ToonHandle">
-                  <tr :class="{ 'highlighted-row': isPlayerHighlighted(p), 'has-badges-row': getPlayerCombatBadges(p).length > 0 }">
+                  <tr
+                      :class="{ 'highlighted-row': isPlayerHighlighted(p), 'has-badges-row': getPlayerCombatBadges(p).length > 0 }">
                     <td class="player-cell col-player">
                       <div class="player-info-wrap"
                            :class="{ 'is-sub-block': p.isSub }"
@@ -1460,7 +1465,8 @@ onUnmounted(() => {
                                          :to="getPlayerHeroRoute(p, p.hero)"
                                          class="hero-name clickable-hero-link"
                                          :title="`View ${p.name}'s ${p.hero} matches`">{{ p.hero }}</router-link>
-                            <span v-else class="hero-name">{{ p.hero }}</span>
+                            <span v-else
+                                  class="hero-name">{{ p.hero }}</span>
                             <span v-if="getPlayerPickOrder(p.hero, p.team) || p.mmr"
                                   class="player-meta-badge"
                                   :title="getPlayerMetaTooltip(p)">
@@ -1475,124 +1481,135 @@ onUnmounted(() => {
                         </div>
                       </div>
                     </td>
-                  <td class="kad-cell col-kad">
-                    <span class="kad-text">
-                      {{ p.gameStats?.SoloKill || 0 }} / {{ p.gameStats?.Assists || 0 }} /
-                      <span class="deaths-val">{{ p.gameStats?.Deaths || 0 }}</span>
-                    </span>
-                  </td>
-                  <td class="num-cell col-kda">{{ p.gameStats?.KDA !== undefined ? Number(p.gameStats.KDA).toFixed(1) : '-' }}
-                  </td>
-                  <td class="talents-cell col-talents">
-                    <div class="player-talents-strip">
-                      <div v-for="(tKey, idx) in getPlayerTalentList(p)"
-                           :key="idx"
-                           class="talent-mini-slot"
-                           :class="{
-                             'has-talent': !!tKey,
-                             'is-empty': !tKey,
-                             'is-heroic': [3, 6].includes(idx)
-                           }"
-                           :title="'Click to view all Level ' + [1, 4, 7, 10, 13, 16, 20][idx] + ' options'"
-                           @mouseenter="showTalentTooltip($event, tKey, idx, p)"
-                           @mousemove="updateTooltipPosition($event)"
-                           @mouseleave="hideTalentTooltip"
-                           @click.stop="openExpandedTier(tKey, idx, p)">
-                        <div class="talent-mini-hex-outer">
-                          <div class="talent-mini-hex-inner">
-                            <img v-if="tKey"
-                                 :src="getTalentImageUrl(tKey)"
-                                 :alt="formatTalentName(tKey)"
-                                 class="talent-mini-img"
-                                 @error="hideBrokenImage" />
-                            <span v-else
-                                  class="talent-mini-empty">{{ [1, 4, 7, 10, 13, 16, 20][idx] }}</span>
+                    <td class="kad-cell col-kad">
+                      <span class="kad-text">
+                        {{ p.gameStats?.SoloKill || 0 }} / {{ p.gameStats?.Assists || 0 }} /
+                        <span class="deaths-val">{{ p.gameStats?.Deaths || 0 }}</span>
+                      </span>
+                    </td>
+                    <td class="num-cell col-kda">{{ p.gameStats?.KDA !== undefined ? Number(p.gameStats.KDA).toFixed(1)
+                      : '-' }}
+                    </td>
+                    <td class="talents-cell col-talents">
+                      <div class="player-talents-strip">
+                        <div v-for="(tKey, idx) in getPlayerTalentList(p)"
+                             :key="idx"
+                             class="talent-mini-slot"
+                             :class="{
+                              'has-talent': !!tKey,
+                              'is-empty': !tKey,
+                              'is-heroic': [3, 6].includes(idx)
+                            }"
+                             :title="'Click to view all Level ' + [1, 4, 7, 10, 13, 16, 20][idx] + ' options'"
+                             @mouseenter="showTalentTooltip($event, tKey, idx, p)"
+                             @mousemove="updateTooltipPosition($event)"
+                             @mouseleave="hideTalentTooltip"
+                             @click.stop="openExpandedTier(tKey, idx, p)">
+                          <div class="talent-mini-hex-outer">
+                            <div class="talent-mini-hex-inner">
+                              <img v-if="tKey"
+                                   :src="getTalentImageUrl(tKey, matchBuild)"
+                                   :alt="formatTalentName(tKey)"
+                                   class="talent-mini-img"
+                                   @error="hideBrokenImage" />
+                              <span v-else
+                                    class="talent-mini-empty">{{ [1, 4, 7, 10, 13, 16, 20][idx] }}</span>
+                            </div>
                           </div>
                         </div>
                       </div>
-                    </div>
-                  </td>
-                  <td class="stat-bar-cell col-stat col-siege">
-                    <div class="stat-bar-container">
-                      <span class="stat-bar-value">{{ formatNumber(p.gameStats?.SiegeDamage) }}</span>
-                      <div class="stat-bar">
-                        <div class="stat-bar-fill fill-siege"
-                             :style="{ width: `${Math.min(100, ((p.gameStats?.SiegeDamage || 0) / maxStats.siegeDamage) * 100)}%` }">
+                    </td>
+                    <td class="stat-bar-cell col-stat col-siege">
+                      <div class="stat-bar-container">
+                        <span class="stat-bar-value">{{ formatNumber(p.gameStats?.SiegeDamage) }}</span>
+                        <div class="stat-bar">
+                          <div class="stat-bar-fill fill-siege"
+                               :style="{ width: `${Math.min(100, ((p.gameStats?.SiegeDamage || 0) / maxStats.siegeDamage) * 100)}%` }">
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </td>
-                  <td class="stat-bar-cell col-stat col-hero">
-                    <div class="stat-bar-container">
-                      <span class="stat-bar-value">{{ formatNumber(p.gameStats?.HeroDamage) }}</span>
-                      <div class="stat-bar">
-                        <div class="stat-bar-fill fill-hero"
-                             :style="{ width: `${Math.min(100, ((p.gameStats?.HeroDamage || 0) / maxStats.heroDamage) * 100)}%` }">
+                    </td>
+                    <td class="stat-bar-cell col-stat col-hero">
+                      <div class="stat-bar-container">
+                        <span class="stat-bar-value">{{ formatNumber(p.gameStats?.HeroDamage) }}</span>
+                        <div class="stat-bar">
+                          <div class="stat-bar-fill fill-hero"
+                               :style="{ width: `${Math.min(100, ((p.gameStats?.HeroDamage || 0) / maxStats.heroDamage) * 100)}%` }">
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </td>
-                  <td class="stat-bar-cell col-stat col-heal">
-                    <div class="stat-bar-container">
-                      <span class="stat-bar-value">{{ formatNumber((p.gameStats?.Healing || 0) +
-                        (p.gameStats?.SelfHealing || 0)) }}</span>
-                      <div class="stat-bar">
-                        <div class="stat-bar-fill fill-healing"
-                             :style="{ width: `${Math.min(100, (((p.gameStats?.Healing || 0) + (p.gameStats?.SelfHealing || 0)) / maxStats.healing) * 100)}%` }">
+                    </td>
+                    <td class="stat-bar-cell col-stat col-heal">
+                      <div class="stat-bar-container">
+                        <span class="stat-bar-value">{{ formatNumber((p.gameStats?.Healing || 0) +
+                          (p.gameStats?.SelfHealing || 0)) }}</span>
+                        <div class="stat-bar">
+                          <div class="stat-bar-fill fill-healing"
+                               :style="{ width: `${Math.min(100, (((p.gameStats?.Healing || 0) + (p.gameStats?.SelfHealing || 0)) / maxStats.healing) * 100)}%` }">
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </td>
-                  <td class="stat-bar-cell col-stat col-taken">
-                    <div class="stat-bar-container">
-                      <span class="stat-bar-value">{{ formatNumber(p.gameStats?.DamageTaken) }}</span>
-                      <div class="stat-bar">
-                        <div class="stat-bar-fill fill-taken"
-                             :style="{ width: `${Math.min(100, ((p.gameStats?.DamageTaken || 0) / maxStats.damageTaken) * 100)}%` }">
+                    </td>
+                    <td class="stat-bar-cell col-stat col-taken">
+                      <div class="stat-bar-container">
+                        <span class="stat-bar-value">{{ formatNumber(p.gameStats?.DamageTaken) }}</span>
+                        <div class="stat-bar">
+                          <div class="stat-bar-fill fill-taken"
+                               :style="{ width: `${Math.min(100, ((p.gameStats?.DamageTaken || 0) / maxStats.damageTaken) * 100)}%` }">
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </td>
-                  <td class="stat-bar-cell col-stat col-xp">
-                    <div class="stat-bar-container">
-                      <span class="stat-bar-value">{{ formatNumber(p.gameStats?.ExperienceContribution) }}</span>
-                      <div class="stat-bar">
-                        <div class="stat-bar-fill fill-xp"
-                             :style="{ width: `${Math.min(100, ((p.gameStats?.ExperienceContribution || 0) / maxStats.xp) * 100)}%` }">
+                    </td>
+                    <td class="stat-bar-cell col-stat col-xp">
+                      <div class="stat-bar-container">
+                        <span class="stat-bar-value">{{ formatNumber(p.gameStats?.ExperienceContribution) }}</span>
+                        <div class="stat-bar">
+                          <div class="stat-bar-fill fill-xp"
+                               :style="{ width: `${Math.min(100, ((p.gameStats?.ExperienceContribution || 0) / maxStats.xp) * 100)}%` }">
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </td>
-                </tr>
-                <tr v-if="getPlayerCombatBadges(p).length"
-                    class="player-badges-row"
-                    :class="{ 'highlighted-row': isPlayerHighlighted(p) }">
-                  <td colspan="9"
-                      class="player-badges-cell">
-                    <div class="player-combat-badges">
-                      <span v-for="b in getPlayerCombatBadges(p)"
-                            :key="b.id"
-                            class="combat-badge"
-                            :class="`badge-${b.type}`"
-                            :title="b.tooltip">
-                        {{ b.label }}
-                      </span>
-                    </div>
-                  </td>
-                </tr>
-              </template>
-              <tr class="totals-row">
+                    </td>
+                  </tr>
+                  <tr v-if="getPlayerCombatBadges(p).length"
+                      class="player-badges-row"
+                      :class="{ 'highlighted-row': isPlayerHighlighted(p) }">
+                    <td colspan="9"
+                        class="player-badges-cell">
+                      <div class="player-combat-badges">
+                        <span v-for="b in getPlayerCombatBadges(p)"
+                              :key="b.id"
+                              class="combat-badge"
+                              :class="`badge-${b.type}`"
+                              :title="b.tooltip">
+                          {{ b.label }}
+                        </span>
+                      </div>
+                    </td>
+                  </tr>
+                </template>
+                <tr class="totals-row">
                   <td class="col-player">Team 1 Totals</td>
-                  <td class="col-kad">{{ (match?.team0_takedowns !== undefined && match?.team0_takedowns !== null) ? match.team0_takedowns : computeTeamTotal(team0Players, 'SoloKill') }} / {{ computeTeamTotal(team0Players, 'Assists') }}
+                  <td class="col-kad">{{ (match?.team0_takedowns !== undefined && match?.team0_takedowns !== null) ?
+                    match.team0_takedowns : computeTeamTotal(team0Players, 'SoloKill') }} / {{
+                      computeTeamTotal(team0Players, 'Assists')
+                    }}
                     / {{ computeTeamTotal(team0Players, 'Deaths') }}</td>
                   <td class="col-kda">{{ computeTeamAvgKda(team0Players) }}</td>
                   <td class="col-talents"></td>
-                  <td class="stat-bar-cell col-stat col-siege">{{ formatNumber(computeTeamTotal(team0Players, 'SiegeDamage')) }}</td>
-                  <td class="stat-bar-cell col-stat col-hero">{{ formatNumber(computeTeamTotal(team0Players, 'HeroDamage')) }}</td>
-                  <td class="stat-bar-cell col-stat col-heal">{{ formatNumber(computeTeamTotal(team0Players, 'Healing') + computeTeamTotal(team0Players,
+                  <td class="stat-bar-cell col-stat col-siege">{{ formatNumber(computeTeamTotal(team0Players,
+                    'SiegeDamage')) }}</td>
+                  <td class="stat-bar-cell col-stat col-hero">{{ formatNumber(computeTeamTotal(team0Players,
+                    'HeroDamage')) }}</td>
+                  <td class="stat-bar-cell col-stat col-heal">{{ formatNumber(computeTeamTotal(team0Players, 'Healing')
+                    +
+                    computeTeamTotal(team0Players,
                     'SelfHealing')) }}</td>
-                  <td class="stat-bar-cell col-stat col-taken">{{ formatNumber(computeTeamTotal(team0Players, 'DamageTaken')) }}</td>
-                  <td class="stat-bar-cell col-stat col-xp">{{ formatNumber(computeTeamTotal(team0Players, 'ExperienceContribution')) }}</td>
+                  <td class="stat-bar-cell col-stat col-taken">{{ formatNumber(computeTeamTotal(team0Players,
+                    'DamageTaken')) }}</td>
+                  <td class="stat-bar-cell col-stat col-xp">{{ formatNumber(computeTeamTotal(team0Players,
+                    'ExperienceContribution')) }}
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -1655,7 +1672,8 @@ onUnmounted(() => {
               <tbody>
                 <template v-for="p in team1Players"
                           :key="p.ToonHandle">
-                  <tr :class="{ 'highlighted-row': isPlayerHighlighted(p), 'has-badges-row': getPlayerCombatBadges(p).length > 0 }">
+                  <tr
+                      :class="{ 'highlighted-row': isPlayerHighlighted(p), 'has-badges-row': getPlayerCombatBadges(p).length > 0 }">
                     <td class="player-cell col-player">
                       <div class="player-info-wrap"
                            :class="{ 'is-sub-block': p.isSub }"
@@ -1703,7 +1721,8 @@ onUnmounted(() => {
                                          :to="getPlayerHeroRoute(p, p.hero)"
                                          class="hero-name clickable-hero-link"
                                          :title="`View ${p.name}'s ${p.hero} matches`">{{ p.hero }}</router-link>
-                            <span v-else class="hero-name">{{ p.hero }}</span>
+                            <span v-else
+                                  class="hero-name">{{ p.hero }}</span>
                             <span v-if="getPlayerPickOrder(p.hero, p.team) || p.mmr"
                                   class="player-meta-badge"
                                   :title="getPlayerMetaTooltip(p)">
@@ -1718,124 +1737,137 @@ onUnmounted(() => {
                         </div>
                       </div>
                     </td>
-                  <td class="kad-cell col-kad">
-                    <span class="kad-text">
-                      {{ p.gameStats?.SoloKill || 0 }} / {{ p.gameStats?.Assists || 0 }} /
-                      <span class="deaths-val">{{ p.gameStats?.Deaths || 0 }}</span>
-                    </span>
-                  </td>
-                  <td class="num-cell col-kda">{{ p.gameStats?.KDA !== undefined ? Number(p.gameStats.KDA).toFixed(1) : '-' }}
-                  </td>
-                  <td class="talents-cell col-talents">
-                    <div class="player-talents-strip">
-                      <div v-for="(tKey, idx) in getPlayerTalentList(p)"
-                           :key="idx"
-                           class="talent-mini-slot"
-                           :class="{
-                             'has-talent': !!tKey,
-                             'is-empty': !tKey,
-                             'is-heroic': [3, 6].includes(idx)
-                           }"
-                           :title="'Click to view all Level ' + [1, 4, 7, 10, 13, 16, 20][idx] + ' options'"
-                           @mouseenter="showTalentTooltip($event, tKey, idx, p)"
-                           @mousemove="updateTooltipPosition($event)"
-                           @mouseleave="hideTalentTooltip"
-                           @click.stop="openExpandedTier(tKey, idx, p)">
-                        <div class="talent-mini-hex-outer">
-                          <div class="talent-mini-hex-inner">
-                            <img v-if="tKey"
-                                 :src="getTalentImageUrl(tKey)"
-                                 :alt="formatTalentName(tKey)"
-                                 class="talent-mini-img"
-                                 @error="hideBrokenImage" />
-                            <span v-else
-                                  class="talent-mini-empty">{{ [1, 4, 7, 10, 13, 16, 20][idx] }}</span>
+                    <td class="kad-cell col-kad">
+                      <span class="kad-text">
+                        {{ p.gameStats?.SoloKill || 0 }} / {{ p.gameStats?.Assists || 0 }} /
+                        <span class="deaths-val">{{ p.gameStats?.Deaths || 0 }}</span>
+                      </span>
+                    </td>
+                    <td class="num-cell col-kda">{{ p.gameStats?.KDA !== undefined ? Number(p.gameStats.KDA).toFixed(1)
+                      : '-' }}
+                    </td>
+                    <td class="talents-cell col-talents">
+                      <div class="player-talents-strip">
+                        <div v-for="(tKey, idx) in getPlayerTalentList(p)"
+                             :key="idx"
+                             class="talent-mini-slot"
+                             :class="{
+                              'has-talent': !!tKey,
+                              'is-empty': !tKey,
+                              'is-heroic': [3, 6].includes(idx)
+                            }"
+                             :title="'Click to view all Level ' + [1, 4, 7, 10, 13, 16, 20][idx] + ' options'"
+                             @mouseenter="showTalentTooltip($event, tKey, idx, p)"
+                             @mousemove="updateTooltipPosition($event)"
+                             @mouseleave="hideTalentTooltip"
+                             @click.stop="openExpandedTier(tKey, idx, p)">
+                          <div class="talent-mini-hex-outer">
+                            <div class="talent-mini-hex-inner">
+                              <img v-if="tKey"
+                                   :src="getTalentImageUrl(tKey, matchBuild)"
+                                   :alt="formatTalentName(tKey)"
+                                   class="talent-mini-img"
+                                   @error="hideBrokenImage" />
+                              <span v-else
+                                    class="talent-mini-empty">{{ [1, 4, 7, 10, 13, 16, 20][idx] }}</span>
+                            </div>
                           </div>
                         </div>
                       </div>
-                    </div>
-                  </td>
-                  <td class="stat-bar-cell col-stat col-siege">
-                    <div class="stat-bar-container">
-                      <span class="stat-bar-value">{{ formatNumber(p.gameStats?.SiegeDamage) }}</span>
-                      <div class="stat-bar">
-                        <div class="stat-bar-fill fill-siege"
-                             :style="{ width: `${Math.min(100, ((p.gameStats?.SiegeDamage || 0) / maxStats.siegeDamage) * 100)}%` }">
+                    </td>
+                    <td class="stat-bar-cell col-stat col-siege">
+                      <div class="stat-bar-container">
+                        <span class="stat-bar-value">{{ formatNumber(p.gameStats?.SiegeDamage) }}</span>
+                        <div class="stat-bar">
+                          <div class="stat-bar-fill fill-siege"
+                               :style="{ width: `${Math.min(100, ((p.gameStats?.SiegeDamage || 0) / maxStats.siegeDamage) * 100)}%` }">
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </td>
-                  <td class="stat-bar-cell col-stat col-hero">
-                    <div class="stat-bar-container">
-                      <span class="stat-bar-value">{{ formatNumber(p.gameStats?.HeroDamage) }}</span>
-                      <div class="stat-bar">
-                        <div class="stat-bar-fill fill-hero"
-                             :style="{ width: `${Math.min(100, ((p.gameStats?.HeroDamage || 0) / maxStats.heroDamage) * 100)}%` }">
+                    </td>
+                    <td class="stat-bar-cell col-stat col-hero">
+                      <div class="stat-bar-container">
+                        <span class="stat-bar-value">{{ formatNumber(p.gameStats?.HeroDamage) }}</span>
+                        <div class="stat-bar">
+                          <div class="stat-bar-fill fill-hero"
+                               :style="{ width: `${Math.min(100, ((p.gameStats?.HeroDamage || 0) / maxStats.heroDamage) * 100)}%` }">
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </td>
-                  <td class="stat-bar-cell col-stat col-heal">
-                    <div class="stat-bar-container">
-                      <span class="stat-bar-value">{{ formatNumber((p.gameStats?.Healing || 0) +
-                        (p.gameStats?.SelfHealing || 0)) }}</span>
-                      <div class="stat-bar">
-                        <div class="stat-bar-fill fill-healing"
-                             :style="{ width: `${Math.min(100, (((p.gameStats?.Healing || 0) + (p.gameStats?.SelfHealing || 0)) / maxStats.healing) * 100)}%` }">
+                    </td>
+                    <td class="stat-bar-cell col-stat col-heal">
+                      <div class="stat-bar-container">
+                        <span class="stat-bar-value">{{ formatNumber((p.gameStats?.Healing || 0) +
+                          (p.gameStats?.SelfHealing || 0)) }}</span>
+                        <div class="stat-bar">
+                          <div class="stat-bar-fill fill-healing"
+                               :style="{ width: `${Math.min(100, (((p.gameStats?.Healing || 0) + (p.gameStats?.SelfHealing || 0)) / maxStats.healing) * 100)}%` }">
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </td>
-                  <td class="stat-bar-cell col-stat col-taken">
-                    <div class="stat-bar-container">
-                      <span class="stat-bar-value">{{ formatNumber(p.gameStats?.DamageTaken) }}</span>
-                      <div class="stat-bar">
-                        <div class="stat-bar-fill fill-taken"
-                             :style="{ width: `${Math.min(100, ((p.gameStats?.DamageTaken || 0) / maxStats.damageTaken) * 100)}%` }">
+                    </td>
+                    <td class="stat-bar-cell col-stat col-taken">
+                      <div class="stat-bar-container">
+                        <span class="stat-bar-value">{{ formatNumber(p.gameStats?.DamageTaken) }}</span>
+                        <div class="stat-bar">
+                          <div class="stat-bar-fill fill-taken"
+                               :style="{ width: `${Math.min(100, ((p.gameStats?.DamageTaken || 0) / maxStats.damageTaken) * 100)}%` }">
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </td>
-                  <td class="stat-bar-cell col-stat col-xp">
-                    <div class="stat-bar-container">
-                      <span class="stat-bar-value">{{ formatNumber(p.gameStats?.ExperienceContribution) }}</span>
-                      <div class="stat-bar">
-                        <div class="stat-bar-fill fill-xp"
-                             :style="{ width: `${Math.min(100, ((p.gameStats?.ExperienceContribution || 0) / maxStats.xp) * 100)}%` }">
+                    </td>
+                    <td class="stat-bar-cell col-stat col-xp">
+                      <div class="stat-bar-container">
+                        <span class="stat-bar-value">{{ formatNumber(p.gameStats?.ExperienceContribution) }}</span>
+                        <div class="stat-bar">
+                          <div class="stat-bar-fill fill-xp"
+                               :style="{ width: `${Math.min(100, ((p.gameStats?.ExperienceContribution || 0) / maxStats.xp) * 100)}%` }">
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </td>
-                </tr>
-                <tr v-if="getPlayerCombatBadges(p).length"
-                    class="player-badges-row"
-                    :class="{ 'highlighted-row': isPlayerHighlighted(p) }">
-                  <td colspan="9"
-                      class="player-badges-cell">
-                    <div class="player-combat-badges">
-                      <span v-for="b in getPlayerCombatBadges(p)"
-                            :key="b.id"
-                            class="combat-badge"
-                            :class="`badge-${b.type}`"
-                            :title="b.tooltip">
-                        {{ b.label }}
-                      </span>
-                    </div>
-                  </td>
-                </tr>
-              </template>
-              <tr class="totals-row">
+                    </td>
+                  </tr>
+                  <tr v-if="getPlayerCombatBadges(p).length"
+                      class="player-badges-row"
+                      :class="{ 'highlighted-row': isPlayerHighlighted(p) }">
+                    <td colspan="9"
+                        class="player-badges-cell">
+                      <div class="player-combat-badges">
+                        <span v-for="b in getPlayerCombatBadges(p)"
+                              :key="b.id"
+                              class="combat-badge"
+                              :class="`badge-${b.type}`"
+                              :title="b.tooltip">
+                          {{ b.label }}
+                        </span>
+                      </div>
+                    </td>
+                  </tr>
+                </template>
+                <tr class="totals-row">
                   <td class="col-player">Team 2 Totals</td>
-                  <td class="col-kad">{{ (match?.team1_takedowns !== undefined && match?.team1_takedowns !== null) ? match.team1_takedowns : computeTeamTotal(team1Players, 'SoloKill') }} / {{ computeTeamTotal(team1Players, 'Assists') }}
+                  <td class="col-kad">{{ (match?.team1_takedowns !== undefined && match?.team1_takedowns !== null) ?
+                    match.team1_takedowns : computeTeamTotal(team1Players, 'SoloKill') }} / {{
+                      computeTeamTotal(team1Players,
+                    'Assists') }}
                     / {{ computeTeamTotal(team1Players, 'Deaths') }}</td>
                   <td class="col-kda">{{ computeTeamAvgKda(team1Players) }}</td>
                   <td class="col-talents"></td>
-                  <td class="stat-bar-cell col-stat col-siege">{{ formatNumber(computeTeamTotal(team1Players, 'SiegeDamage')) }}</td>
-                  <td class="stat-bar-cell col-stat col-hero">{{ formatNumber(computeTeamTotal(team1Players, 'HeroDamage')) }}</td>
-                  <td class="stat-bar-cell col-stat col-heal">{{ formatNumber(computeTeamTotal(team1Players, 'Healing') + computeTeamTotal(team1Players,
+                  <td class="stat-bar-cell col-stat col-siege">{{ formatNumber(computeTeamTotal(team1Players,
+                    'SiegeDamage')) }}
+                  </td>
+                  <td class="stat-bar-cell col-stat col-hero">{{ formatNumber(computeTeamTotal(team1Players,
+                    'HeroDamage')) }}
+                  </td>
+                  <td class="stat-bar-cell col-stat col-heal">{{ formatNumber(computeTeamTotal(team1Players, 'Healing')
+                    +
+                    computeTeamTotal(team1Players,
                     'SelfHealing')) }}</td>
-                  <td class="stat-bar-cell col-stat col-taken">{{ formatNumber(computeTeamTotal(team1Players, 'DamageTaken')) }}</td>
-                  <td class="stat-bar-cell col-stat col-xp">{{ formatNumber(computeTeamTotal(team1Players, 'ExperienceContribution')) }}</td>
+                  <td class="stat-bar-cell col-stat col-taken">{{ formatNumber(computeTeamTotal(team1Players,
+                    'DamageTaken')) }}
+                  </td>
+                  <td class="stat-bar-cell col-stat col-xp">{{ formatNumber(computeTeamTotal(team1Players,
+                    'ExperienceContribution')) }}</td>
                 </tr>
               </tbody>
             </table>
@@ -1908,7 +1940,8 @@ onUnmounted(() => {
                                :title="`View ${p.name}'s ${p.hero} matches`">
                     {{ p.hero }}
                   </router-link>
-                  <span v-else class="hero-name">
+                  <span v-else
+                        class="hero-name">
                     {{ p.hero }}
                   </span>
                 </div>
@@ -1920,14 +1953,30 @@ onUnmounted(() => {
                         title="Copy in-game talent build code to clipboard"
                         @click="copyBuildCode(p)">
                   <template v-if="copiedPlayerHandle === p.ToonHandle">
-                    <svg class="copy-btn-icon check-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg class="copy-btn-icon check-icon"
+                         viewBox="0 0 16 16"
+                         fill="none"
+                         stroke="currentColor"
+                         stroke-width="2"
+                         stroke-linecap="round"
+                         stroke-linejoin="round">
                       <polyline points="3.5 8.5 6.5 11.5 12.5 4.5" />
                     </svg>
                     <span>Copied!</span>
                   </template>
                   <template v-else>
-                    <svg class="copy-btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                      <rect x="5.5" y="5.5" width="7" height="7" rx="1.2" />
+                    <svg class="copy-btn-icon"
+                         viewBox="0 0 16 16"
+                         fill="none"
+                         stroke="currentColor"
+                         stroke-width="1.6"
+                         stroke-linecap="round"
+                         stroke-linejoin="round">
+                      <rect x="5.5"
+                            y="5.5"
+                            width="7"
+                            height="7"
+                            rx="1.2" />
                       <path d="M10.5 5.5V3.5A1.5 1.5 0 0 0 9 2H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2" />
                     </svg>
                     <span>Copy</span>
@@ -1947,7 +1996,7 @@ onUnmounted(() => {
                 <div class="tier-level-badge">Lvl {{ [1, 4, 7, 10, 13, 16, 20][idx] }}</div>
                 <div class="talent-icon-box">
                   <img v-if="tKey"
-                       :src="getTalentImageUrl(tKey)"
+                       :src="getTalentImageUrl(tKey, matchBuild)"
                        :alt="formatTalentName(tKey)"
                        class="talent-detail-icon"
                        @error="hideBrokenImage" />
@@ -1956,16 +2005,17 @@ onUnmounted(() => {
                 </div>
                 <div class="talent-choice-detail">
                   <div class="talent-name-row">
-                    <span class="talent-choice-name">{{ formatTalentName(tKey) || 'Not Reached / Selected' }}</span>
-                    <span v-if="getTalentInfo(tKey)?.type"
+                    <span class="talent-choice-name">{{ formatTalentName(tKey, matchBuild) || 'Not Reached / Selected'
+                      }}</span>
+                    <span v-if="getTalentInfo(tKey, matchBuild)?.type"
                           class="talent-type-badge"
-                          :class="getTypeBadgeClass(getTalentInfo(tKey)?.type)">
-                      {{ getTalentInfo(tKey)?.type }}
+                          :class="getTypeBadgeClass(getTalentInfo(tKey, matchBuild)?.type)">
+                      {{ getTalentInfo(tKey, matchBuild)?.type }}
                     </span>
                   </div>
-                  <div v-if="getTalentInfo(tKey)?.description"
+                  <div v-if="getTalentInfo(tKey, matchBuild)?.description"
                        class="talent-description"
-                       v-html="formatTalentDescriptionHtml(getTalentInfo(tKey)?.description)"></div>
+                       v-html="formatTalentDescriptionHtml(getTalentInfo(tKey, matchBuild)?.description)"></div>
 
                   <!-- Quest Progress / Tracking Stats -->
                   <div v-if="getCorrelatedQuestStats(tKey, p.gameStats).length > 0"
@@ -2208,11 +2258,9 @@ onUnmounted(() => {
       <!-- ============================================================== -->
       <div v-else-if="activeTab === 'analytics'"
            class="tab-pane">
-        <MatchAnalyticsTab
-          :match="match"
-          :team0-players="team0Players"
-          :team1-players="team1Players"
-        />
+        <MatchAnalyticsTab :match="match"
+                           :team0-players="team0Players"
+                           :team1-players="team1Players" />
       </div>
     </div>
 
@@ -2227,7 +2275,7 @@ onUnmounted(() => {
             <div class="tooltip-icon-wrap">
               <div class="tooltip-hex-inner">
                 <img v-if="activeTooltip.talentKey"
-                     :src="getTalentImageUrl(activeTooltip.talentKey)"
+                     :src="getTalentImageUrl(activeTooltip.talentKey, matchBuild)"
                      :alt="getTooltipTalentName(activeTooltip.talentKey, activeTooltip.tierIndex)"
                      class="tooltip-talent-img"
                      @error="hideBrokenImage" />
@@ -2243,10 +2291,10 @@ onUnmounted(() => {
                 <span class="tooltip-lvl-badge">
                   Level {{ [1, 4, 7, 10, 13, 16, 20][activeTooltip.tierIndex] }}
                 </span>
-                <span v-if="getTalentInfo(activeTooltip.talentKey)?.type"
+                <span v-if="getTalentInfo(activeTooltip.talentKey, matchBuild)?.type"
                       class="tooltip-type-badge"
-                      :class="getTypeBadgeClass(getTalentInfo(activeTooltip.talentKey)?.type)">
-                  {{ getTalentInfo(activeTooltip.talentKey)?.type }}
+                      :class="getTypeBadgeClass(getTalentInfo(activeTooltip.talentKey, matchBuild)?.type)">
+                  {{ getTalentInfo(activeTooltip.talentKey, matchBuild)?.type }}
                 </span>
               </div>
               <h4 class="tooltip-title">
@@ -2256,9 +2304,10 @@ onUnmounted(() => {
           </div>
 
           <div class="tooltip-body">
-            <div v-if="getTalentInfo(activeTooltip.talentKey)?.description"
+            <div v-if="getTalentInfo(activeTooltip.talentKey, matchBuild)?.description"
                  class="tooltip-desc"
-                 v-html="formatTalentDescriptionHtml(getTalentInfo(activeTooltip.talentKey)?.description)"></div>
+                 v-html="formatTalentDescriptionHtml(getTalentInfo(activeTooltip.talentKey, matchBuild)?.description)">
+            </div>
             <div v-else-if="activeTooltip.talentKey"
                  class="tooltip-desc fallback-desc">
               {{ formatTalentName(activeTooltip.talentKey) }}
@@ -2291,9 +2340,9 @@ onUnmounted(() => {
 
           <div class="tooltip-footer">
             <span class="tooltip-footer-tier">Tier {{ activeTooltip.tierIndex + 1 }}</span>
-            <span v-if="getTalentInfo(activeTooltip.talentKey)?.hero || activeTooltip.heroName"
+            <span v-if="getTalentInfo(activeTooltip.talentKey, matchBuild)?.hero || activeTooltip.heroName"
                   class="tooltip-footer-hero">
-              {{ getTalentInfo(activeTooltip.talentKey)?.hero || activeTooltip.heroName }}
+              {{ getTalentInfo(activeTooltip.talentKey, matchBuild)?.hero || activeTooltip.heroName }}
             </span>
           </div>
         </div>
@@ -2314,9 +2363,11 @@ onUnmounted(() => {
             <div class="hots-build-header">
               <div class="hots-build-title-group">
                 <span class="hots-build-title">{{ expandedTier.heroName }} Talent Build</span>
-                <div v-if="expandedTier.player" class="hots-build-player-info">
+                <div v-if="expandedTier.player"
+                     class="hots-build-player-info">
                   <span class="hots-player-name">{{ expandedTier.player?.name }}</span>
-                  <span v-if="expandedTier.player?.tag" class="hots-player-tag">#{{ expandedTier.player?.tag }}</span>
+                  <span v-if="expandedTier.player?.tag"
+                        class="hots-player-tag">#{{ expandedTier.player?.tag }}</span>
                   <span class="team-pill"
                         :class="expandedTier.player?.team === 0 ? 'pill-blue' : 'pill-red'">
                     {{ expandedTier.player?.team === 0 ? 'Blue' : 'Red' }}
@@ -2331,14 +2382,30 @@ onUnmounted(() => {
                         title="Copy in-game talent build code to clipboard"
                         @click="copyBuildCode(expandedTier.player)">
                   <template v-if="copiedPlayerHandle === expandedTier.player.ToonHandle">
-                    <svg class="copy-btn-icon check-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg class="copy-btn-icon check-icon"
+                         viewBox="0 0 16 16"
+                         fill="none"
+                         stroke="currentColor"
+                         stroke-width="2"
+                         stroke-linecap="round"
+                         stroke-linejoin="round">
                       <polyline points="3.5 8.5 6.5 11.5 12.5 4.5" />
                     </svg>
                     <span>Copied!</span>
                   </template>
                   <template v-else>
-                    <svg class="copy-btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                      <rect x="5.5" y="5.5" width="7" height="7" rx="1.2" />
+                    <svg class="copy-btn-icon"
+                         viewBox="0 0 16 16"
+                         fill="none"
+                         stroke="currentColor"
+                         stroke-width="1.6"
+                         stroke-linecap="round"
+                         stroke-linejoin="round">
+                      <rect x="5.5"
+                            y="5.5"
+                            width="7"
+                            height="7"
+                            rx="1.2" />
                       <path d="M10.5 5.5V3.5A1.5 1.5 0 0 0 9 2H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2" />
                     </svg>
                     <span>Copy</span>
@@ -2369,11 +2436,12 @@ onUnmounted(() => {
                 <div class="hots-hex-outer">
                   <div class="hots-hex-inner">
                     <img v-if="getPlayerTalentList(expandedTier.player)[tIdx]"
-                         :src="getTalentImageUrl(getPlayerTalentList(expandedTier.player)[tIdx])"
+                         :src="getTalentImageUrl(getPlayerTalentList(expandedTier.player)[tIdx], matchBuild)"
                          :alt="formatTalentName(getPlayerTalentList(expandedTier.player)[tIdx])"
                          class="hots-hex-img"
                          @error="hideBrokenImage" />
-                    <span v-else class="hots-hex-empty-lvl">{{ lvl }}</span>
+                    <span v-else
+                          class="hots-hex-empty-lvl">{{ lvl }}</span>
                   </div>
                 </div>
                 <span class="hots-hex-lvl-label">Lvl {{ lvl }}</span>
@@ -2394,23 +2462,23 @@ onUnmounted(() => {
           <!-- All Options List for this Tier -->
           <div class="expanded-options-body">
             <div class="expanded-options-grid">
-              <div v-for="t in getTierTalents(expandedTier.heroName, expandedTier.tierIndex)"
+              <div v-for="t in getTierTalents(expandedTier.heroName, expandedTier.tierIndex, matchBuild)"
                    :key="t.key"
                    class="expanded-talent-card"
                    :class="{
-                     'is-picked': isTalentPicked(t, expandedTier.pickedTalentKey),
-                     'is-not-picked': !isTalentPicked(t, expandedTier.pickedTalentKey)
-                   }">
+                    'is-picked': isTalentPicked(t, expandedTier.pickedTalentKey),
+                    'is-not-picked': !isTalentPicked(t, expandedTier.pickedTalentKey)
+                  }">
                 <!-- Card Header with Hexagonal Option Icon -->
                 <div class="talent-card-top">
                   <div class="talent-card-hex-wrap">
                     <div class="talent-card-hex-outer"
                          :class="{
-                           'is-picked': isTalentPicked(t, expandedTier.pickedTalentKey),
-                           'is-not-picked': !isTalentPicked(t, expandedTier.pickedTalentKey)
-                         }">
+                          'is-picked': isTalentPicked(t, expandedTier.pickedTalentKey),
+                          'is-not-picked': !isTalentPicked(t, expandedTier.pickedTalentKey)
+                        }">
                       <div class="talent-card-hex-inner">
-                        <img :src="getTalentImageUrl(t.key)"
+                        <img :src="getTalentImageUrl(t.key, matchBuild)"
                              :alt="t.name"
                              class="talent-card-hex-img"
                              @error="hideBrokenImage" />
@@ -2419,8 +2487,10 @@ onUnmounted(() => {
                     <span v-if="isTalentPicked(t, expandedTier.pickedTalentKey)"
                           class="talent-card-hex-fav-badge"
                           title="Selected talent">
-                      <svg viewBox="0 0 16 16" class="hex-fav-heart">
-                        <path d="M8 13.5l-5.3-5.3a3.3 3.3 0 0 1 4.7-4.7L8 4.1l.6-.6a3.3 3.3 0 0 1 4.7 4.7z" fill="currentColor" />
+                      <svg viewBox="0 0 16 16"
+                           class="hex-fav-heart">
+                        <path d="M8 13.5l-5.3-5.3a3.3 3.3 0 0 1 4.7-4.7L8 4.1l.6-.6a3.3 3.3 0 0 1 4.7 4.7z"
+                              fill="currentColor" />
                       </svg>
                     </span>
                   </div>
@@ -2468,10 +2538,11 @@ onUnmounted(() => {
             </div>
 
             <!-- Fallback if no talents found in database -->
-            <div v-if="getTierTalents(expandedTier.heroName, expandedTier.tierIndex).length === 0"
+            <div v-if="getTierTalents(expandedTier.heroName, expandedTier.tierIndex, matchBuild).length === 0"
                  class="expanded-empty-state">
               <p>No other talent options found for this tier.</p>
-              <div v-if="expandedTier.pickedTalentKey" class="fallback-picked-only">
+              <div v-if="expandedTier.pickedTalentKey"
+                   class="fallback-picked-only">
                 <strong>Picked:</strong> {{ formatTalentName(expandedTier.pickedTalentKey) }}
               </div>
             </div>
@@ -2480,14 +2551,12 @@ onUnmounted(() => {
       </div>
     </Teleport>
 
-    <SubDetailsPopover
-      v-if="activeSubPlayer"
-      :player="activeSubPlayer"
-      :anchor-el="activeSubAnchor"
-      @mouseenter="cancelSubClose"
-      @mouseleave="scheduleSubClose"
-      @close="closeSubPopover"
-    />
+    <SubDetailsPopover v-if="activeSubPlayer"
+                       :player="activeSubPlayer"
+                       :anchor-el="activeSubAnchor"
+                       @mouseenter="cancelSubClose"
+                       @mouseleave="scheduleSubClose"
+                       @close="closeSubPopover" />
   </div>
 </template>
 
@@ -2520,6 +2589,7 @@ td:last-child {
 }
 
 @container (max-width: 1060px) {
+
   table.scoreboard-table,
   table.scoreboard-table thead,
   table.scoreboard-table tbody {
@@ -2610,6 +2680,7 @@ td:last-child {
 }
 
 @container (max-width: 720px) {
+
   /* Line 1: Player / Hero, K/A/D, KAD */
   .col-player {
     grid-column: span 6;
@@ -2648,6 +2719,7 @@ td:last-child {
 }
 
 @container (max-width: 580px) {
+
   /* Remove outer left/right table padding in mobile view */
   th:first-child,
   td:first-child {
@@ -2808,12 +2880,15 @@ td:last-child {
 }
 
 @keyframes pulseRed {
-  0%, 100% {
+
+  0%,
+  100% {
     box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.4);
     border-color: rgba(239, 68, 68, 0.5);
     background: rgba(239, 68, 68, 0.16);
     color: #f87171;
   }
+
   50% {
     box-shadow: 0 0 8px 2px rgba(239, 68, 68, 0.35);
     border-color: rgba(248, 113, 113, 0.95);
@@ -2876,9 +2951,12 @@ td:last-child {
 }
 
 @keyframes subNameGlow {
-  0%, 100% {
+
+  0%,
+  100% {
     text-shadow: 0 0 4px rgba(168, 85, 247, 0.25);
   }
+
   50% {
     text-shadow: 0 0 10px rgba(192, 132, 252, 0.6);
   }
@@ -3999,13 +4077,13 @@ img.clickable-hero-link:hover {
 }
 
 .team-0-section tbody tr.has-badges-row:hover,
-.team-0-section tbody tr.has-badges-row:hover + tr.player-badges-row,
+.team-0-section tbody tr.has-badges-row:hover+tr.player-badges-row,
 .team-0-section tbody tr.player-badges-row:hover {
   background: rgba(56, 189, 248, 0.08) !important;
 }
 
 .team-1-section tbody tr.has-badges-row:hover,
-.team-1-section tbody tr.has-badges-row:hover + tr.player-badges-row,
+.team-1-section tbody tr.has-badges-row:hover+tr.player-badges-row,
 .team-1-section tbody tr.player-badges-row:hover {
   background: rgba(244, 63, 94, 0.08) !important;
 }
@@ -4559,8 +4637,13 @@ img.clickable-hero-link:hover {
 }
 
 @keyframes overlayFadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes modalPop {
@@ -4568,6 +4651,7 @@ img.clickable-hero-link:hover {
     opacity: 0;
     transform: scale(0.95) translateY(12px);
   }
+
   to {
     opacity: 1;
     transform: scale(1) translateY(0);
@@ -4622,6 +4706,7 @@ img.clickable-hero-link:hover {
   .expanded-options-grid {
     grid-template-columns: 1fr;
   }
+
   .container {
     padding-left: 0;
     padding-right: 0;
