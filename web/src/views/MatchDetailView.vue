@@ -869,6 +869,54 @@ function isPlayerHighlighted(player: ReplayPlayer): boolean {
   return false
 }
 
+const tychusDrillSummaries = computed(() => {
+  const allPlayers = [...team0Players.value, ...team1Players.value]
+  const toonMap = new Map<string, ReplayPlayer>()
+  for (const p of allPlayers) {
+    if (p.ToonHandle) toonMap.set(p.ToonHandle, p)
+  }
+
+  return allPlayers
+    .filter(p => (p.drills?.length || 0) > 0)
+    .map((p) => {
+      const drills = p.drills || []
+      const totalUptime =
+        typeof p.drillUptime === 'number'
+          ? p.drillUptime
+          : drills.reduce((sum, d) => sum + (d.duration || 0), 0)
+      const avgDuration = drills.length > 0 ? totalUptime / drills.length : 0
+      const destroyedCount = drills.filter(d => d.killedBy != null).length
+      const items = drills.map((d, idx) => {
+        const dur = typeof d.duration === 'number' ? d.duration : 0
+        let outcome = 'Expired'
+        if (d.killedBy) {
+          if (d.killedBy.player) {
+            const killer = toonMap.get(d.killedBy.player)
+            outcome = killer ? `Killed by ${killer.name} (${killer.hero})` : `Killed by ${d.killedBy.hero || 'Enemy'}`
+          } else {
+            outcome = 'Killed by non-hero'
+          }
+        }
+        return {
+          index: idx + 1,
+          bornClock: formatDuration(d.born),
+          durationText: `${dur.toFixed(1)}s`,
+          outcome,
+          wasKilled: d.killedBy != null,
+        }
+      })
+      return {
+        player: p,
+        totalDrills: drills.length,
+        totalUptime,
+        avgDuration,
+        destroyedCount,
+        survivedCount: drills.length - destroyedCount,
+        items,
+      }
+    })
+})
+
 function hideBrokenImage(event: Event) {
   const target = event.target
   if (target instanceof HTMLImageElement) {
@@ -2096,6 +2144,55 @@ onUnmounted(() => {
             </tbody>
           </table>
         </div>
+
+        <div v-if="tychusDrillSummaries.length > 0"
+             class="card drill-summary-card">
+          <div v-for="summary in tychusDrillSummaries"
+               :key="summary.player.ToonHandle"
+               class="drill-player-block">
+            <div class="drill-summary-header">
+              <div class="player-info-wrap">
+                <img :src="getHeroImageUrl(summary.player.hero)"
+                     :alt="summary.player.hero"
+                     class="hero-avatar" />
+                <div>
+                  <span class="player-name">{{ summary.player.name }}</span>
+                  <span class="team-pill"
+                        :class="summary.player.team === 0 ? 'pill-blue' : 'pill-red'">Drakken Laser Drill</span>
+                </div>
+              </div>
+              <div class="drill-summary-metrics">
+                <div class="drill-metric">
+                  <span class="drill-metric-label">Total Uptime</span>
+                  <span class="drill-metric-val">{{ summary.totalUptime.toFixed(1) }}s</span>
+                </div>
+                <div class="drill-metric">
+                  <span class="drill-metric-label">Deployments</span>
+                  <span class="drill-metric-val">{{ summary.totalDrills }}</span>
+                </div>
+                <div class="drill-metric">
+                  <span class="drill-metric-label">Avg Duration</span>
+                  <span class="drill-metric-val">{{ summary.avgDuration.toFixed(1) }}s</span>
+                </div>
+                <div class="drill-metric">
+                  <span class="drill-metric-label">Destroyed / Expired</span>
+                  <span class="drill-metric-val">{{ summary.destroyedCount }} / {{ summary.survivedCount }}</span>
+                </div>
+              </div>
+            </div>
+            <div class="drill-deployments-list">
+              <div v-for="item in summary.items"
+                   :key="item.index"
+                   class="drill-deployment-chip"
+                   :class="{ 'drill-chip-killed': item.wasKilled }">
+                <span class="drill-chip-num">#{{ item.index }}</span>
+                <span class="drill-chip-time">{{ item.bornClock }}</span>
+                <span class="drill-chip-dur">{{ item.durationText }}</span>
+                <span class="drill-chip-outcome">{{ item.outcome }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- ============================================================== -->
@@ -2150,6 +2247,55 @@ onUnmounted(() => {
             </tbody>
           </table>
         </div>
+
+        <div v-if="tychusDrillSummaries.length > 0"
+             class="card drill-summary-card">
+          <div v-for="summary in tychusDrillSummaries"
+               :key="summary.player.ToonHandle"
+               class="drill-player-block">
+            <div class="drill-summary-header">
+              <div class="player-info-wrap">
+                <img :src="getHeroImageUrl(summary.player.hero)"
+                     :alt="summary.player.hero"
+                     class="hero-avatar" />
+                <div>
+                  <span class="player-name">{{ summary.player.name }}</span>
+                  <span class="team-pill"
+                        :class="summary.player.team === 0 ? 'pill-blue' : 'pill-red'">Drakken Laser Drill</span>
+                </div>
+              </div>
+              <div class="drill-summary-metrics">
+                <div class="drill-metric">
+                  <span class="drill-metric-label">Total Uptime</span>
+                  <span class="drill-metric-val">{{ summary.totalUptime.toFixed(1) }}s</span>
+                </div>
+                <div class="drill-metric">
+                  <span class="drill-metric-label">Deployments</span>
+                  <span class="drill-metric-val">{{ summary.totalDrills }}</span>
+                </div>
+                <div class="drill-metric">
+                  <span class="drill-metric-label">Avg Duration</span>
+                  <span class="drill-metric-val">{{ summary.avgDuration.toFixed(1) }}s</span>
+                </div>
+                <div class="drill-metric">
+                  <span class="drill-metric-label">Destroyed / Expired</span>
+                  <span class="drill-metric-val">{{ summary.destroyedCount }} / {{ summary.survivedCount }}</span>
+                </div>
+              </div>
+            </div>
+            <div class="drill-deployments-list">
+              <div v-for="item in summary.items"
+                   :key="item.index"
+                   class="drill-deployment-chip"
+                   :class="{ 'drill-chip-killed': item.wasKilled }">
+                <span class="drill-chip-num">#{{ item.index }}</span>
+                <span class="drill-chip-time">{{ item.bornClock }}</span>
+                <span class="drill-chip-dur">{{ item.durationText }}</span>
+                <span class="drill-chip-outcome">{{ item.outcome }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- ============================================================== -->
@@ -2202,6 +2348,55 @@ onUnmounted(() => {
             </tbody>
           </table>
         </div>
+
+        <div v-if="tychusDrillSummaries.length > 0"
+             class="card drill-summary-card">
+          <div v-for="summary in tychusDrillSummaries"
+               :key="summary.player.ToonHandle"
+               class="drill-player-block">
+            <div class="drill-summary-header">
+              <div class="player-info-wrap">
+                <img :src="getHeroImageUrl(summary.player.hero)"
+                     :alt="summary.player.hero"
+                     class="hero-avatar" />
+                <div>
+                  <span class="player-name">{{ summary.player.name }}</span>
+                  <span class="team-pill"
+                        :class="summary.player.team === 0 ? 'pill-blue' : 'pill-red'">Drakken Laser Drill</span>
+                </div>
+              </div>
+              <div class="drill-summary-metrics">
+                <div class="drill-metric">
+                  <span class="drill-metric-label">Total Uptime</span>
+                  <span class="drill-metric-val">{{ summary.totalUptime.toFixed(1) }}s</span>
+                </div>
+                <div class="drill-metric">
+                  <span class="drill-metric-label">Deployments</span>
+                  <span class="drill-metric-val">{{ summary.totalDrills }}</span>
+                </div>
+                <div class="drill-metric">
+                  <span class="drill-metric-label">Avg Duration</span>
+                  <span class="drill-metric-val">{{ summary.avgDuration.toFixed(1) }}s</span>
+                </div>
+                <div class="drill-metric">
+                  <span class="drill-metric-label">Destroyed / Expired</span>
+                  <span class="drill-metric-val">{{ summary.destroyedCount }} / {{ summary.survivedCount }}</span>
+                </div>
+              </div>
+            </div>
+            <div class="drill-deployments-list">
+              <div v-for="item in summary.items"
+                   :key="item.index"
+                   class="drill-deployment-chip"
+                   :class="{ 'drill-chip-killed': item.wasKilled }">
+                <span class="drill-chip-num">#{{ item.index }}</span>
+                <span class="drill-chip-time">{{ item.bornClock }}</span>
+                <span class="drill-chip-dur">{{ item.durationText }}</span>
+                <span class="drill-chip-outcome">{{ item.outcome }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- ============================================================== -->
@@ -2250,6 +2445,55 @@ onUnmounted(() => {
               </tr>
             </tbody>
           </table>
+        </div>
+
+        <div v-if="tychusDrillSummaries.length > 0"
+             class="card drill-summary-card">
+          <div v-for="summary in tychusDrillSummaries"
+               :key="summary.player.ToonHandle"
+               class="drill-player-block">
+            <div class="drill-summary-header">
+              <div class="player-info-wrap">
+                <img :src="getHeroImageUrl(summary.player.hero)"
+                     :alt="summary.player.hero"
+                     class="hero-avatar" />
+                <div>
+                  <span class="player-name">{{ summary.player.name }}</span>
+                  <span class="team-pill"
+                        :class="summary.player.team === 0 ? 'pill-blue' : 'pill-red'">Drakken Laser Drill</span>
+                </div>
+              </div>
+              <div class="drill-summary-metrics">
+                <div class="drill-metric">
+                  <span class="drill-metric-label">Total Uptime</span>
+                  <span class="drill-metric-val">{{ summary.totalUptime.toFixed(1) }}s</span>
+                </div>
+                <div class="drill-metric">
+                  <span class="drill-metric-label">Deployments</span>
+                  <span class="drill-metric-val">{{ summary.totalDrills }}</span>
+                </div>
+                <div class="drill-metric">
+                  <span class="drill-metric-label">Avg Duration</span>
+                  <span class="drill-metric-val">{{ summary.avgDuration.toFixed(1) }}s</span>
+                </div>
+                <div class="drill-metric">
+                  <span class="drill-metric-label">Destroyed / Expired</span>
+                  <span class="drill-metric-val">{{ summary.destroyedCount }} / {{ summary.survivedCount }}</span>
+                </div>
+              </div>
+            </div>
+            <div class="drill-deployments-list">
+              <div v-for="item in summary.items"
+                   :key="item.index"
+                   class="drill-deployment-chip"
+                   :class="{ 'drill-chip-killed': item.wasKilled }">
+                <span class="drill-chip-num">#{{ item.index }}</span>
+                <span class="drill-chip-time">{{ item.bornClock }}</span>
+                <span class="drill-chip-dur">{{ item.durationText }}</span>
+                <span class="drill-chip-outcome">{{ item.outcome }}</span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -4724,5 +4968,89 @@ img.clickable-hero-link:hover {
   .card {
     border-radius: 0px;
   }
+}
+
+.drill-summary-card {
+  margin-top: 1.25rem;
+  padding: 1.15rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.drill-summary-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 0.85rem;
+}
+
+.drill-summary-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+}
+
+.drill-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.drill-metric-label {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.drill-metric-val {
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 700;
+  color: #fbbf24;
+}
+
+.drill-deployments-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.drill-deployment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.32rem 0.65rem;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  font-size: 0.78rem;
+}
+
+.drill-deployment-chip.drill-chip-killed {
+  border-color: rgba(248, 113, 113, 0.4);
+}
+
+.drill-chip-num {
+  font-weight: 700;
+  color: #fbbf24;
+}
+
+.drill-chip-time {
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+
+.drill-chip-dur {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+.drill-chip-outcome {
+  color: var(--text-muted);
 }
 </style>

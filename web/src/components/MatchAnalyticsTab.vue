@@ -18,18 +18,20 @@ const props = defineProps<Props>()
 
 const xpChartMode = ref<'total' | 'diff'>('total')
 const hoveredXpIndex = ref<number | null>(null)
-const timelineFilter = ref<'all' | 'kills' | 'levels' | 'structures' | 'mercs' | 'objectives'>('all')
+const timelineFilter = ref<'all' | 'kills' | 'levels' | 'structures' | 'mercs' | 'objectives' | 'drills'>('all')
 const mapScrubTime = ref<number | null>(null)
 const hoveredMapKillId = ref<string | null>(null)
 const hoveredMapStructId = ref<string | null>(null)
+const hoveredMapDrillId = ref<string | null>(null)
 
-const TIMELINE_FILTERS: Array<{ id: 'all' | 'kills' | 'levels' | 'structures' | 'mercs' | 'objectives'; label: string }> = [
+const TIMELINE_FILTERS: Array<{ id: 'all' | 'kills' | 'levels' | 'structures' | 'mercs' | 'objectives' | 'drills'; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'kills', label: '💀 Kills' },
   { id: 'levels', label: '⭐ Levels' },
   { id: 'structures', label: '🏰 Structures' },
   { id: 'mercs', label: '🐺 Mercs' },
   { id: 'objectives', label: '🎯 Objectives' },
+  { id: 'drills', label: '🔫 Drills' },
 ]
 
 function formatClock(seconds: number | undefined | null): string {
@@ -347,7 +349,7 @@ function barSharePct(val: number, other: number): number {
 interface TimelineEvent {
   id: string
   time: number
-  category: 'kills' | 'levels' | 'structures' | 'mercs' | 'objectives'
+  category: 'kills' | 'levels' | 'structures' | 'mercs' | 'objectives' | 'drills'
   team: number // 0 = blue, 1 = red, -1 = neutral
   icon: string
   title: string
@@ -483,8 +485,45 @@ const allTimelineEvents = computed<TimelineEvent[]>(() => {
     })
   }
 
+  // 6. Tychus Drakken Laser Drills
+  for (const p of [...props.team0Players, ...props.team1Players]) {
+    const drills = p.drills || []
+    drills.forEach((d, idx) => {
+      if (typeof d.born !== 'number') return
+      const dur = typeof d.duration === 'number' ? `${d.duration.toFixed(1)}s` : '—'
+      let outcome = 'Expired / end of match'
+      if (d.killedBy) {
+        if (d.killedBy.player) {
+          const killer = playerByToon.value.get(d.killedBy.player)
+          outcome = killer
+            ? `Destroyed by ${killer.name} (${killer.hero})`
+            : `Destroyed by ${d.killedBy.hero || 'Enemy'}`
+        } else {
+          outcome = 'Destroyed by minions/structures'
+        }
+      }
+      events.push({
+        id: `drill-${p.ToonHandle}-${idx}`,
+        time: d.born,
+        category: 'drills',
+        team: p.team === 0 ? 0 : 1,
+        icon: '🔫',
+        title: `${p.name} (${p.hero}) deployed Drakken Laser Drill`,
+        detail: `Uptime ${dur} • ${outcome}`,
+      })
+    })
+  }
+
   return events.sort((a, b) => a.time - b.time)
 })
+
+const hasDrillEvents = computed(() =>
+  [...props.team0Players, ...props.team1Players].some(p => (p.drills?.length || 0) > 0)
+)
+
+const visibleTimelineFilters = computed(() =>
+  hasDrillEvents.value ? TIMELINE_FILTERS : TIMELINE_FILTERS.filter(f => f.id !== 'drills')
+)
 
 const filteredTimelineEvents = computed(() => {
   if (timelineFilter.value === 'all') return allTimelineEvents.value
@@ -513,6 +552,17 @@ interface MapKillDot {
   y: number
   time: number
   killerTeam: number
+  label: string
+}
+
+interface MapDrillDot {
+  id: string
+  x: number
+  y: number
+  born: number
+  died: number | null
+  duration: number
+  team: number
   label: string
 }
 
@@ -552,6 +602,33 @@ const mapOverlayData = computed(() => {
     })
   })
 
+  const drills: MapDrillDot[] = []
+  for (const p of [...props.team0Players, ...props.team1Players]) {
+    ;(p.drills || []).forEach((d, idx) => {
+      if (typeof d.x !== 'number' || typeof d.y !== 'number' || typeof d.born !== 'number') return
+      const dur = typeof d.duration === 'number' ? d.duration : 0
+      let killerText = 'Expired'
+      if (d.killedBy) {
+        if (d.killedBy.player) {
+          const killer = playerByToon.value.get(d.killedBy.player)
+          killerText = `Killed by ${killer ? `${killer.name} (${killer.hero})` : d.killedBy.hero || 'Enemy'}`
+        } else {
+          killerText = 'Killed by non-hero'
+        }
+      }
+      drills.push({
+        id: `drill-${p.ToonHandle}-${idx}`,
+        x: d.x,
+        y: d.y,
+        born: d.born,
+        died: typeof d.died === 'number' ? d.died : null,
+        duration: dur,
+        team: p.team === 0 ? 0 : 1,
+        label: `${formatClock(d.born)} • ${p.name} Drill (${dur.toFixed(1)}s, ${killerText})`,
+      })
+    })
+  }
+
   const imgSize = minimapImgSize.value
   const cfg = getMinimapConfig(props.match.map)
   if (cfg && imgSize) {
@@ -565,9 +642,10 @@ const mapOverlayData = computed(() => {
     const drawX = boxX + (boxW - drawW) / 2
     const drawY = boxY + (boxH - drawH) / 2
     return {
-      hasData: structs.length > 0 || kills.length > 0,
+      hasData: structs.length > 0 || kills.length > 0 || drills.length > 0,
       structs,
       kills,
+      drills,
       minX: cfg.minX,
       maxX: cfg.maxX,
       minY: cfg.minY,
@@ -582,12 +660,14 @@ const mapOverlayData = computed(() => {
   const allPts = [
     ...structs.map(s => ({ x: s.x, y: s.y })),
     ...kills.map(k => ({ x: k.x, y: k.y })),
+    ...drills.map(d => ({ x: d.x, y: d.y })),
   ]
   if (allPts.length === 0) {
     return {
       hasData: false,
       structs: [],
       kills: [],
+      drills: [],
       minX: 0,
       maxX: 256,
       minY: 0,
@@ -611,9 +691,10 @@ const mapOverlayData = computed(() => {
   }
   const pad = 12
   return {
-    hasData: structs.length > 0 || kills.length > 0,
+    hasData: structs.length > 0 || kills.length > 0 || drills.length > 0,
     structs,
     kills,
+    drills,
     minX: minX - pad,
     maxX: maxX + pad,
     minY: minY - pad,
@@ -642,9 +723,19 @@ const visibleMapKills = computed(() =>
   mapOverlayData.value.kills.filter(k => k.time <= effectiveScrubTime.value)
 )
 
+const visibleMapDrills = computed(() =>
+  mapOverlayData.value.drills.filter(d => d.born <= effectiveScrubTime.value)
+)
+
 const activeHoveredKill = computed(() =>
   hoveredMapKillId.value
     ? visibleMapKills.value.find(k => k.id === hoveredMapKillId.value) || null
+    : null
+)
+
+const activeHoveredDrill = computed(() =>
+  hoveredMapDrillId.value
+    ? visibleMapDrills.value.find(d => d.id === hoveredMapDrillId.value) || null
     : null
 )
 
@@ -896,7 +987,7 @@ function onMapScrubInput(event: Event) {
             >#</a>
           </h3>
           <p class="section-sub">
-            {{ visibleMapKills.length }} / {{ mapOverlayData.kills.length }} takedowns up to
+            {{ visibleMapKills.length }} / {{ mapOverlayData.kills.length }} takedowns<template v-if="mapOverlayData.drills.length > 0">, {{ visibleMapDrills.length }} / {{ mapOverlayData.drills.length }} drills</template> up to
             <strong>{{ formatClock(effectiveScrubTime) }}</strong>
           </p>
         </div>
@@ -983,6 +1074,21 @@ function onMapScrubInput(event: Event) {
               <title>{{ k.label }}</title>
             </circle>
           </g>
+
+          <!-- Tychus Laser Drills -->
+          <g v-for="d in visibleMapDrills" :key="d.id">
+            <polygon
+              :points="`${mapToSvgX(d.x)},${mapToSvgY(d.y) - (hoveredMapDrillId === d.id ? 7.5 : 5.5)} ${mapToSvgX(d.x) + (hoveredMapDrillId === d.id ? 7.5 : 5.5)},${mapToSvgY(d.y)} ${mapToSvgX(d.x)},${mapToSvgY(d.y) + (hoveredMapDrillId === d.id ? 7.5 : 5.5)} ${mapToSvgX(d.x) - (hoveredMapDrillId === d.id ? 7.5 : 5.5)},${mapToSvgY(d.y)}`"
+              :class="[
+                d.team === 0 ? 'drill-dot-blue' : 'drill-dot-red',
+                d.died != null && effectiveScrubTime > d.died ? 'drill-expired' : 'drill-active'
+              ]"
+              @mouseenter="hoveredMapDrillId = d.id"
+              @mouseleave="hoveredMapDrillId = null"
+            >
+              <title>{{ d.label }}</title>
+            </polygon>
+          </g>
         </svg>
 
         <div class="map-overlay-footer">
@@ -992,9 +1098,10 @@ function onMapScrubInput(event: Event) {
             <span><i class="sq struct-blue-bg" />Blue Fort/Keep</span>
             <span><i class="sq struct-red-bg" />Red Fort/Keep</span>
             <span><i class="sq struct-dead-bg" />Destroyed</span>
+            <span v-if="mapOverlayData.drills.length > 0"><i class="diamond drill-bg" />Laser Drill</span>
           </div>
           <div class="hovered-kill-readout">
-            {{ activeHoveredKill ? activeHoveredKill.label : activeHoveredStructLabel || 'Hover any kill or structure marker to inspect details' }}
+            {{ activeHoveredKill ? activeHoveredKill.label : activeHoveredDrill ? activeHoveredDrill.label : activeHoveredStructLabel || 'Hover any kill, drill, or structure marker to inspect details' }}
           </div>
         </div>
       </div>
@@ -1009,7 +1116,7 @@ function onMapScrubInput(event: Event) {
         </div>
         <div class="timeline-filters">
           <button
-            v-for="f in TIMELINE_FILTERS"
+            v-for="f in visibleTimelineFilters"
             :key="f.id"
             class="filter-pill"
             :class="{ active: timelineFilter === f.id }"
@@ -1578,6 +1685,37 @@ function onMapScrubInput(event: Event) {
 .struct-blue-bg { border: 1.5px solid #38bdf8; background: rgba(56, 189, 248, 0.3); }
 .struct-red-bg { border: 1.5px solid #f87171; background: rgba(248, 113, 113, 0.3); }
 .struct-dead-bg { border: 1.5px dashed #94a3b8; opacity: 0.4; }
+
+.diamond {
+  width: 8px;
+  height: 8px;
+  display: inline-block;
+  transform: rotate(45deg);
+}
+
+.drill-bg {
+  background: #f59e0b;
+  border: 1px solid #fef3c7;
+}
+
+.drill-dot-blue {
+  fill: rgba(245, 158, 11, 0.9);
+  stroke: #38bdf8;
+  stroke-width: 1.6;
+  cursor: pointer;
+}
+
+.drill-dot-red {
+  fill: rgba(245, 158, 11, 0.9);
+  stroke: #f87171;
+  stroke-width: 1.6;
+  cursor: pointer;
+}
+
+.drill-dot-blue.drill-expired,
+.drill-dot-red.drill-expired {
+  opacity: 0.55;
+}
 
 .hovered-kill-readout {
   font-family: var(--font-mono);

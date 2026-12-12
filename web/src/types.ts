@@ -98,6 +98,23 @@ export interface ReplayPlayerTalents {
   Tier7Choice?: string
 }
 
+export interface ReplayPlayerDrillKiller {
+  player: string | null
+  hero: string | null
+  killerPlayerId?: number
+}
+
+export interface ReplayPlayerDrill {
+  born: number
+  bornLoop?: number
+  died?: number
+  diedLoop?: number
+  duration?: number
+  x: number
+  y: number
+  killedBy?: ReplayPlayerDrillKiller | null
+}
+
 export interface ReplayPlayer {
   ToonHandle: string
   name: string
@@ -125,6 +142,8 @@ export interface ReplayPlayer {
   sprays?: unknown[]
   taunts?: unknown[]
   dances?: unknown[]
+  drills?: ReplayPlayerDrill[]
+  drillUptime?: number
 }
 
 export interface TeamStats {
@@ -628,6 +647,17 @@ export interface HeroMatchupStat {
   winRatePct: number
 }
 
+export interface HeroDrillStats {
+  matchesWithData: number
+  totalDrills: number
+  avgDrillsPerMatch: number
+  avgUptimePerMatch: number
+  avgDurationPerDrill: number
+  destroyedEarlyPct: number
+  winRateHighUptimePct: number | null
+  winRateLowUptimePct: number | null
+}
+
 export interface HeroProfileData {
   hero: HeroProfileSummary
   matches: HeroProfileMatch[]
@@ -636,5 +666,6 @@ export interface HeroProfileData {
   mapStats?: HeroMapStat[]
   synergies?: HeroMatchupStat[]
   counters?: HeroMatchupStat[]
+  drillStats?: HeroDrillStats
 }
 
