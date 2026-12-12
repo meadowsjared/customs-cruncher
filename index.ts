@@ -138,7 +138,7 @@ client.once('clientReady', async () => {
       await sql`
         INSERT INTO guilds (id, name, updated_at)
         VALUES (${guild.id}, ${guild.name}, CURRENT_TIMESTAMP)
-        ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, updated_at = CURRENT_TIMESTAMP
+        ON CONFLICT (id) DO NOTHING
       `
     } catch (err) {
       console.error(`[Guilds] Error syncing guild ${guild.name} to DB:`, err)
