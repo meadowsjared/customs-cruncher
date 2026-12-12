@@ -1,4 +1,5 @@
 import { sql } from './db'
+import { computeHeroDrillStats, type HeroDrillStats, type RawDrillMatchInput } from './heroProfile'
 
 export interface PlayerSearchItem {
   rowId: number
@@ -95,6 +96,7 @@ export interface PlayerHeroSpecificStats {
   avgSiegeDamage: number
   avgHealing: number
   avgDamageTaken: number
+  drillStats?: HeroDrillStats
 }
 
 export interface PlayerPaginationInfo {
@@ -817,6 +819,34 @@ export async function getPlayerProfile(
 
   let heroStats: PlayerHeroSpecificStats | null = null
   if (normHero) {
+    const drillRows = await sql<RawDrillMatchInput[]>`
+      WITH scoped_matches AS (
+        SELECT s.replay_id, s.toon_handle, s.hero, s.win, s.date
+        FROM mv_replay_player_stats s
+        JOIN replays r ON r.id = s.replay_id
+        WHERE (s.mode = -1 OR r.guild_id IS NOT NULL)
+          AND ${buildOwnershipCondition(true)}
+        ORDER BY s.date DESC
+        LIMIT ${scopeLimit}
+      ),
+      filtered_matches AS (
+        SELECT *
+        FROM scoped_matches
+        WHERE REGEXP_REPLACE(LOWER(hero), '[^a-z0-9]', '', 'g') = ${normHero}
+          ${heroSearchClean ? sql`AND REGEXP_REPLACE(LOWER(hero), '[^a-z0-9]', '', 'g') LIKE ${'%' + heroSearchClean + '%'}` : sql``}
+          ${outcome === 'win' ? sql`AND win = true` : outcome === 'loss' ? sql`AND win = false` : sql``}
+      )
+      SELECT
+        f.win,
+        r.players->f.toon_handle->'drills' as drills,
+        (r.players->f.toon_handle->>'drillUptime')::float as drill_uptime
+      FROM filtered_matches f
+      JOIN replays r ON f.replay_id = r.id
+      WHERE r.players->f.toon_handle->'drills' IS NOT NULL
+         OR r.players->f.toon_handle ? 'drillUptime'
+    `
+    const drillStats = computeHeroDrillStats(drillRows)
+
     heroStats = {
       hero: matches[0]?.hero || heroFilter || '',
       total: totalMatches,
@@ -831,6 +861,7 @@ export async function getPlayerProfile(
       avgSiegeDamage,
       avgHealing,
       avgDamageTaken,
+      drillStats,
     }
   }
 

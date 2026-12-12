@@ -459,6 +459,7 @@ export interface PlayerHeroSpecificStats {
   avgSiegeDamage: number
   avgHealing: number
   avgDamageTaken: number
+  drillStats?: HeroDrillStats
 }
 
 export interface PlayerPaginationInfo {

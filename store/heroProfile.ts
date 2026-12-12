@@ -1,5 +1,5 @@
 import { sql } from './db'
-import { PlayerMatchTalents } from './playerProfile'
+import type { PlayerMatchTalents } from './playerProfile'
 
 export interface HeroProfileTopPlayer {
   rowId: number | null
@@ -153,6 +153,67 @@ interface RawHeroMatchRow {
 const ARAM_MAPS = ['Silver City', 'Lost Cavern', 'Braxis Outpost', 'Industrial District']
 
 export type HeroGameModeFilter = 'standard' | 'aram' | 'quick_match'
+
+export interface RawDrillMatchInput {
+  drills: RawDrillItem[] | null
+  drill_uptime: number | null
+  win: boolean
+}
+
+export function computeHeroDrillStats(rows: RawDrillMatchInput[]): HeroDrillStats | undefined {
+  const drillMatches = rows.filter(
+    m => (Array.isArray(m.drills) && m.drills.length > 0) || typeof m.drill_uptime === 'number'
+  )
+  if (drillMatches.length === 0) return undefined
+
+  let totalDrills = 0
+  let totalUptime = 0
+  let totalDurationSum = 0
+  let destroyedEarly = 0
+  const perMatchEntries: Array<{ uptime: number; win: boolean }> = []
+
+  for (const m of drillMatches) {
+    const drills = Array.isArray(m.drills) ? m.drills : []
+    totalDrills += drills.length
+    let matchUptime = typeof m.drill_uptime === 'number' ? m.drill_uptime : 0
+    let sumDurations = 0
+    for (const d of drills) {
+      const dur = typeof d.duration === 'number' ? d.duration : 0
+      sumDurations += dur
+      if (d.killedBy != null) destroyedEarly++
+    }
+    if (typeof m.drill_uptime !== 'number') {
+      matchUptime = sumDurations
+    }
+    totalUptime += matchUptime
+    totalDurationSum += sumDurations
+    perMatchEntries.push({ uptime: matchUptime, win: Boolean(m.win) })
+  }
+
+  let winRateHighUptimePct: number | null = null
+  let winRateLowUptimePct: number | null = null
+  if (perMatchEntries.length >= 4) {
+    const sorted = [...perMatchEntries].sort((a, b) => a.uptime - b.uptime)
+    const mid = Math.floor(sorted.length / 2)
+    const lowSlice = sorted.slice(0, mid)
+    const highSlice = sorted.slice(mid)
+    const lowWins = lowSlice.filter(e => e.win).length
+    const highWins = highSlice.filter(e => e.win).length
+    winRateLowUptimePct = lowSlice.length > 0 ? Number(((lowWins / lowSlice.length) * 100).toFixed(1)) : null
+    winRateHighUptimePct = highSlice.length > 0 ? Number(((highWins / highSlice.length) * 100).toFixed(1)) : null
+  }
+
+  return {
+    matchesWithData: drillMatches.length,
+    totalDrills,
+    avgDrillsPerMatch: Number((totalDrills / drillMatches.length).toFixed(1)),
+    avgUptimePerMatch: Number((totalUptime / drillMatches.length).toFixed(1)),
+    avgDurationPerDrill: totalDrills > 0 ? Number((totalDurationSum / totalDrills).toFixed(1)) : 0,
+    destroyedEarlyPct: totalDrills > 0 ? Number(((destroyedEarly / totalDrills) * 100).toFixed(1)) : 0,
+    winRateHighUptimePct,
+    winRateLowUptimePct,
+  }
+}
 
 export async function getHeroProfile(
   heroQuery: string,
@@ -502,59 +563,7 @@ export async function getHeroProfile(
     .sort((a, b) => a.winRatePct - b.winRatePct || b.games - a.games)
     .slice(0, 10)
 
-  let drillStats: HeroDrillStats | undefined
-  const drillMatches = matches.filter(
-    m => (Array.isArray(m.drills) && m.drills.length > 0) || typeof m.drill_uptime === 'number'
-  )
-  if (drillMatches.length > 0) {
-    let totalDrills = 0
-    let totalUptime = 0
-    let totalDurationSum = 0
-    let destroyedEarly = 0
-    const perMatchEntries: Array<{ uptime: number; win: boolean }> = []
-
-    for (const m of drillMatches) {
-      const drills = Array.isArray(m.drills) ? m.drills : []
-      totalDrills += drills.length
-      let matchUptime = typeof m.drill_uptime === 'number' ? m.drill_uptime : 0
-      let sumDurations = 0
-      for (const d of drills) {
-        const dur = typeof d.duration === 'number' ? d.duration : 0
-        sumDurations += dur
-        if (d.killedBy != null) destroyedEarly++
-      }
-      if (typeof m.drill_uptime !== 'number') {
-        matchUptime = sumDurations
-      }
-      totalUptime += matchUptime
-      totalDurationSum += sumDurations
-      perMatchEntries.push({ uptime: matchUptime, win: Boolean(m.win) })
-    }
-
-    let winRateHighUptimePct: number | null = null
-    let winRateLowUptimePct: number | null = null
-    if (perMatchEntries.length >= 4) {
-      const sorted = [...perMatchEntries].sort((a, b) => a.uptime - b.uptime)
-      const mid = Math.floor(sorted.length / 2)
-      const lowSlice = sorted.slice(0, mid)
-      const highSlice = sorted.slice(mid)
-      const lowWins = lowSlice.filter(e => e.win).length
-      const highWins = highSlice.filter(e => e.win).length
-      winRateLowUptimePct = lowSlice.length > 0 ? Number(((lowWins / lowSlice.length) * 100).toFixed(1)) : null
-      winRateHighUptimePct = highSlice.length > 0 ? Number(((highWins / highSlice.length) * 100).toFixed(1)) : null
-    }
-
-    drillStats = {
-      matchesWithData: drillMatches.length,
-      totalDrills,
-      avgDrillsPerMatch: Number((totalDrills / drillMatches.length).toFixed(1)),
-      avgUptimePerMatch: Number((totalUptime / drillMatches.length).toFixed(1)),
-      avgDurationPerDrill: totalDrills > 0 ? Number((totalDurationSum / totalDrills).toFixed(1)) : 0,
-      destroyedEarlyPct: totalDrills > 0 ? Number(((destroyedEarly / totalDrills) * 100).toFixed(1)) : 0,
-      winRateHighUptimePct,
-      winRateLowUptimePct,
-    }
-  }
+  const drillStats = computeHeroDrillStats(matches)
 
   return {
     hero: {

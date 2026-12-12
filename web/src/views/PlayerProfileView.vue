@@ -6,6 +6,7 @@ import RoleBadge from '../components/RoleBadge.vue'
 import SubDetailsPopover from '../components/SubDetailsPopover.vue'
 import PlayerInsightsSection from '../components/PlayerInsightsSection.vue'
 import PerformanceTrendCard from '../components/PerformanceTrendCard.vue'
+import DrillStatsCard from '../components/DrillStatsCard.vue'
 import {
   PlayerProfileData,
   PlayerProfileMatch,
@@ -1298,6 +1299,9 @@ onUnmounted(() => {
             </div>
           </div>
         </div>
+
+        <!-- Tychus Drakken Laser Drill Stats -->
+        <DrillStatsCard v-if="displayHeroStats.drillStats" :stats="displayHeroStats.drillStats" />
 
         <!-- Summary Controls Bar -->
         <div class="summary-filter-bar">
