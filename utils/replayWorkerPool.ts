@@ -15,6 +15,7 @@ export interface ProcessReplayResult {
 
 export interface ProcessReplaysOptions {
   concurrency?: number
+  maxPendingResults?: number
   onResult: (result: ProcessReplayResult) => Promise<void> | void
   shouldStop?: () => boolean
 }
@@ -46,14 +47,16 @@ export async function processReplaysInPool(
   const totalCount = files.length
   if (totalCount === 0) return
 
-  const defaultConcurrency = Math.min(Math.max(os.cpus().length - 1, 1), 6)
+  const defaultConcurrency = Math.min(Math.max(os.cpus().length - 1, 1), 16)
   const concurrency = Math.min(options.concurrency ?? defaultConcurrency, totalCount)
+  const maxPendingResults = Math.max(concurrency, options.maxPendingResults ?? concurrency * 4)
 
   const workerScript = resolveWorkerScriptPath()
 
   let nextIndex = 0
   let processedCount = 0
   let isStopped = false
+  const inFlightResults = new Set<Promise<void>>()
 
   const checkShouldStop = (): boolean => {
     if (isStopped) return true
@@ -81,24 +84,41 @@ export async function processReplaysInPool(
           const fileIndex = nextIndex++
           const fileToParse = files[fileIndex]
 
-          const onMessage = async (msg: WorkerMessagePayload) => {
+          const onMessage = (msg: WorkerMessagePayload) => {
             if (msg.id !== fileIndex) return
             worker.off('message', onMessage)
             worker.off('error', onError)
 
             processedCount++
+            let resultPromise: Promise<void> | null = null
             try {
-              await options.onResult({
+              const maybePromise = options.onResult({
                 file: fileToParse,
                 data: msg.data,
                 processedCount,
                 totalCount,
               })
+              if (maybePromise && typeof maybePromise.then === 'function') {
+                const tracked = maybePromise
+                  .catch(err => {
+                    console.error(`Error processing replay result for ${fileToParse}:`, err)
+                  })
+                  .finally(() => {
+                    inFlightResults.delete(tracked)
+                  })
+                resultPromise = tracked
+                inFlightResults.add(tracked)
+              }
             } catch (err) {
               console.error(`Error processing replay result for ${fileToParse}:`, err)
             }
 
-            dispatchNext()
+            // Keep workers parsing unless backpressure limit is reached
+            if (resultPromise && inFlightResults.size >= maxPendingResults) {
+              resultPromise.then(dispatchNext)
+            } else {
+              dispatchNext()
+            }
           }
 
           const onError = (err: Error) => {
@@ -120,6 +140,9 @@ export async function processReplaysInPool(
     }
 
     await Promise.all(workers.map(w => runWorkerTask(w)))
+    while (inFlightResults.size > 0) {
+      await Promise.all(Array.from(inFlightResults))
+    }
   } catch (poolError) {
     console.warn('Worker pool execution encountered an error, falling back to synchronous parsing:', poolError)
     while (nextIndex < files.length && !checkShouldStop()) {

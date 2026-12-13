@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import type { TransactionSql } from 'postgres'
 
 process.env.QUIET_REPLAY_PARSER = '1'
 process.env.LOGLEVEL = 'silent'
@@ -48,6 +49,7 @@ function renderProgressBar(ratio: number, width = 20): string {
 function parseArgs(): {
   targetId: number | null
   limit: number | null
+  concurrency: number | undefined
   force: boolean
   skipOptimize: boolean
   importAll: boolean
@@ -56,6 +58,7 @@ function parseArgs(): {
   const args = process.argv.slice(2)
   let targetId: number | null = null
   let limit: number | null = null
+  let concurrency: number | undefined
   let force = false
   let skipOptimize = false
   let importAll = false
@@ -77,6 +80,7 @@ Options:
   :prod, --prod        Target production database (default)
   --id <id>            Reparse a specific existing replay by ID
   --limit <number>     Limit the number of replays to process per phase
+  --concurrency <n>    Number of parser worker threads (default: min(cpus - 1, 16))
   --force              Reparse existing replays even if already up to date
   --all, --import-new  Also scan disk and import all unimported replays (skips already imported)
   --new-only           Skip re-parsing existing DB rows; only import new unimported replays
@@ -90,6 +94,9 @@ Options:
     } else if (arg === '--limit' && i + 1 < args.length) {
       const parsed = parseInt(args[++i], 10)
       if (!isNaN(parsed)) limit = parsed
+    } else if (arg === '--concurrency' && i + 1 < args.length) {
+      const parsed = parseInt(args[++i], 10)
+      if (!isNaN(parsed) && parsed > 0) concurrency = parsed
     } else if (arg === '--force') {
       force = true
     } else if (arg === '--all' || arg === '--import-new') {
@@ -102,7 +109,7 @@ Options:
     }
   }
 
-  return { targetId, limit, force, skipOptimize, importAll, newOnly }
+  return { targetId, limit, concurrency, force, skipOptimize, importAll, newOnly }
 }
 
 let diskReplayIndex: Map<string, string> | null = null
@@ -304,9 +311,12 @@ function logProgress(
   }
 }
 
+const DB_UPDATE_BATCH_SIZE = 25
+
 async function reimportExistingReplays(options: {
   targetId: number | null
   limit: number | null
+  concurrency: number | undefined
   force: boolean
 }): Promise<number> {
   const allRules = await getAllImportRules()
@@ -353,85 +363,148 @@ async function reimportExistingReplays(options: {
   let failedCount = 0
   const tracker: ProgressTracker = { startTime: Date.now(), lastLogTime: 0, lastLogCount: 0 }
 
+  type PendingUpdate = {
+    replayId: number
+    file: string
+    data: NonNullable<Parameters<typeof toReplayRow>[0]>
+    nextGuildId: string | null
+    copyDestDir: string | null
+    rowData: ReturnType<typeof toReplayRow>
+  }
+
+  const updateReplayRow = async (db: typeof sql | TransactionSql, item: PendingUpdate) => {
+    const { replayId, nextGuildId, rowData } = item
+    await db`
+      UPDATE replays SET
+        guild_id = ${nextGuildId},
+        raw_date = ${rowData.raw_date},
+        type = ${rowData.type},
+        mode = ${rowData.mode},
+        map = ${rowData.map},
+        length = ${rowData.length},
+        loop_length = ${rowData.loop_length},
+        loop_game_start = ${rowData.loop_game_start},
+        region = ${rowData.region},
+        winner = ${rowData.winner},
+        team0_takedowns = ${rowData.team0_takedowns},
+        team1_takedowns = ${rowData.team1_takedowns},
+        team0_players = ${rowData.team0_players},
+        team1_players = ${rowData.team1_players},
+        status = ${rowData.status},
+        first_pick_win = ${rowData.first_pick_win},
+        first_objective = ${rowData.first_objective},
+        first_objective_win = ${rowData.first_objective_win},
+        first_fort = ${rowData.first_fort},
+        first_keep = ${rowData.first_keep},
+        first_fort_win = ${rowData.first_fort_win},
+        first_keep_win = ${rowData.first_keep_win},
+        version = ${sql.json(rowData.version)},
+        player_ids = ${rowData.player_ids},
+        heroes = ${rowData.heroes},
+        winning_players = ${rowData.winning_players},
+        level_times = ${sql.json(rowData.level_times)},
+        bans = ${rowData.bans ? sql.json(rowData.bans) : null},
+        picks = ${rowData.picks ? sql.json(rowData.picks) : null},
+        xp_breakdown = ${sql.json(rowData.xp_breakdown)},
+        takedowns = ${sql.json(rowData.takedowns)},
+        mercs = ${sql.json(rowData.mercs)},
+        structures = ${sql.json(rowData.structures)},
+        objective = ${sql.json(rowData.objective)},
+        teams = ${sql.json(rowData.teams)},
+        messages = ${sql.json(rowData.messages)},
+        level_adv_timeline = ${sql.json(rowData.level_adv_timeline)},
+        players = ${sql.json(rowData.players)}
+      WHERE id = ${replayId}
+    `
+  }
+
+  const postUpdateItem = async (item: PendingUpdate) => {
+    if (item.copyDestDir) {
+      const destPath = path.join(item.copyDestDir, path.basename(item.file))
+      if (!fs.existsSync(item.copyDestDir)) {
+        fs.mkdirSync(item.copyDestDir, { recursive: true })
+      }
+      if (path.resolve(item.file) !== path.resolve(destPath) && !fs.existsSync(destPath)) {
+        fs.copyFileSync(item.file, destPath)
+      }
+    }
+    const accountToonHandle = extractAccountToonHandleFromPath(item.file)
+    if (accountToonHandle) {
+      await recordReplayOwnerOverride(
+        item.replayId,
+        item.data,
+        accountToonHandle,
+        'bandayd#1631',
+        item.nextGuildId ?? 'global'
+      )
+    }
+  }
+
+  let pendingBatch: PendingUpdate[] = []
+  let flushChain: Promise<void> = Promise.resolve()
+
+  const flushBatch = (batch: PendingUpdate[]): Promise<void> => {
+    if (batch.length === 0) return Promise.resolve()
+    flushChain = flushChain.then(async () => {
+      try {
+        await sql.begin(async tx => {
+          for (const item of batch) {
+            await updateReplayRow(tx, item)
+          }
+        })
+        for (const item of batch) {
+          await postUpdateItem(item)
+          updatedCount++
+        }
+      } catch (batchErr) {
+        console.warn(`Batch update failed (${batch.length} rows), falling back to per-row updates:`, batchErr)
+        for (const item of batch) {
+          try {
+            await updateReplayRow(sql, item)
+            await postUpdateItem(item)
+            updatedCount++
+          } catch (err) {
+            failedCount++
+            console.error(`Failed to update replay #${item.replayId}:`, err)
+          }
+        }
+      }
+    })
+    return flushChain
+  }
+
   await processReplaysInPool(filesToProcess, {
+    concurrency: options.concurrency,
     onResult: async ({ file, data, processedCount, totalCount }) => {
       const existingRow = fileToRow.get(file)
       if (!existingRow) return
       const replayId = existingRow.id
 
       if (data && data.replayObj) {
-        try {
-          let nextGuildId = existingRow.guild_id
-          let copyDestDir: string | null = null
-          if (!nextGuildId) {
-            const target = resolveGlobalReplayImportTarget(data, allRules)
-            if (target.guildId) {
-              nextGuildId = target.guildId
-              assignedCount++
-            }
-            copyDestDir = target.destDir
+        let nextGuildId = existingRow.guild_id
+        let copyDestDir: string | null = null
+        if (!nextGuildId) {
+          const target = resolveGlobalReplayImportTarget(data, allRules)
+          if (target.guildId) {
+            nextGuildId = target.guildId
+            assignedCount++
           }
+          copyDestDir = target.destDir
+        }
 
-          const rowData = toReplayRow(data)
-          await sql`
-            UPDATE replays SET
-              guild_id = ${nextGuildId},
-              raw_date = ${rowData.raw_date},
-              type = ${rowData.type},
-              mode = ${rowData.mode},
-              map = ${rowData.map},
-              length = ${rowData.length},
-              loop_length = ${rowData.loop_length},
-              loop_game_start = ${rowData.loop_game_start},
-              region = ${rowData.region},
-              winner = ${rowData.winner},
-              team0_takedowns = ${rowData.team0_takedowns},
-              team1_takedowns = ${rowData.team1_takedowns},
-              team0_players = ${rowData.team0_players},
-              team1_players = ${rowData.team1_players},
-              status = ${rowData.status},
-              first_pick_win = ${rowData.first_pick_win},
-              first_objective = ${rowData.first_objective},
-              first_objective_win = ${rowData.first_objective_win},
-              first_fort = ${rowData.first_fort},
-              first_keep = ${rowData.first_keep},
-              first_fort_win = ${rowData.first_fort_win},
-              first_keep_win = ${rowData.first_keep_win},
-              version = ${sql.json(rowData.version)},
-              player_ids = ${rowData.player_ids},
-              heroes = ${rowData.heroes},
-              winning_players = ${rowData.winning_players},
-              level_times = ${sql.json(rowData.level_times)},
-              bans = ${rowData.bans ? sql.json(rowData.bans) : null},
-              picks = ${rowData.picks ? sql.json(rowData.picks) : null},
-              xp_breakdown = ${sql.json(rowData.xp_breakdown)},
-              takedowns = ${sql.json(rowData.takedowns)},
-              mercs = ${sql.json(rowData.mercs)},
-              structures = ${sql.json(rowData.structures)},
-              objective = ${sql.json(rowData.objective)},
-              teams = ${sql.json(rowData.teams)},
-              messages = ${sql.json(rowData.messages)},
-              level_adv_timeline = ${sql.json(rowData.level_adv_timeline)},
-              players = ${sql.json(rowData.players)}
-            WHERE id = ${replayId}
-          `
-          if (copyDestDir) {
-            const destPath = path.join(copyDestDir, path.basename(file))
-            if (!fs.existsSync(copyDestDir)) {
-              fs.mkdirSync(copyDestDir, { recursive: true })
-            }
-            if (path.resolve(file) !== path.resolve(destPath) && !fs.existsSync(destPath)) {
-              fs.copyFileSync(file, destPath)
-            }
-          }
-          const accountToonHandle = extractAccountToonHandleFromPath(file)
-          if (accountToonHandle) {
-            await recordReplayOwnerOverride(replayId, data, accountToonHandle, 'bandayd#1631', nextGuildId ?? 'global')
-          }
-          updatedCount++
-        } catch (err) {
-          failedCount++
-          console.error(`Failed to update replay #${replayId}:`, err)
+        const rowData = toReplayRow(data)
+        pendingBatch.push({
+          replayId,
+          file,
+          data,
+          nextGuildId,
+          copyDestDir,
+          rowData,
+        })
+        if (pendingBatch.length >= DB_UPDATE_BATCH_SIZE) {
+          const batchToFlush = pendingBatch
+          pendingBatch = []
+          await flushBatch(batchToFlush)
         }
       } else {
         failedCount++
@@ -441,6 +514,14 @@ async function reimportExistingReplays(options: {
     },
   })
 
+  if (pendingBatch.length > 0) {
+    const remaining = pendingBatch
+    pendingBatch = []
+    await flushBatch(remaining)
+  }
+  await flushChain
+  logProgress(tracker, filesToProcess.length, filesToProcess.length, 'Updated', updatedCount, failedCount)
+
   const totalTimeSec = Math.max(1, Math.floor((Date.now() - tracker.startTime) / 1000))
   console.log(
     `✅ Re-import phase finished in ${formatTime(totalTimeSec)}: ${updatedCount} updated (${assignedCount} newly assigned to server rules), ${missingFilesCount} missing, ${failedCount} failed.`
@@ -448,7 +529,7 @@ async function reimportExistingReplays(options: {
   return updatedCount
 }
 
-async function importNewReplays(limit: number | null): Promise<number> {
+async function importNewReplays(limit: number | null, concurrency: number | undefined): Promise<number> {
   const allRules = await getAllImportRules()
   const scanDirs = Array.from(
     new Set([REPLAY_DEST_DIR, ...allRules.map(r => r.replayDestDir), ...collectAccountReplayDirs()])
@@ -475,6 +556,7 @@ async function importNewReplays(limit: number | null): Promise<number> {
   const tracker: ProgressTracker = { startTime: Date.now(), lastLogTime: 0, lastLogCount: 0 }
 
   await processReplaysInPool(unimportedFiles, {
+    concurrency,
     onResult: async ({ file, data, processedCount, totalCount }) => {
       if (data && data.replayObj) {
         try {
@@ -534,7 +616,7 @@ async function main() {
   }
 
   if (options.importAll && options.targetId === null) {
-    changedCount += await importNewReplays(options.limit)
+    changedCount += await importNewReplays(options.limit, options.concurrency)
   }
 
   if (!options.skipOptimize && changedCount > 0) {
