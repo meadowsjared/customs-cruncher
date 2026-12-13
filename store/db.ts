@@ -1,7 +1,7 @@
 import dotenv from 'dotenv'
 import postgres from 'postgres'
 
-dotenv.config()
+dotenv.config({ quiet: true })
 
 const isReimport = process.argv.some(arg => arg.includes('importReplays') || arg.includes('reimportReplays'))
 const hasDevArg = process.argv.includes(':dev') || process.argv.includes('--dev')

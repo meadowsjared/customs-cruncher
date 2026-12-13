@@ -36,6 +36,8 @@ function resolveWorkerScriptPath(): string {
   return path.resolve('utils/replayParser.ts')
 }
 
+export const DEFAULT_REPLAY_CONCURRENCY = Math.max(os.cpus().length - 2, 1)
+
 /**
  * Runs replay parsing in parallel using a pool of background worker threads.
  * Falls back to in-thread parsing if worker thread creation fails.
@@ -47,8 +49,7 @@ export async function processReplaysInPool(
   const totalCount = files.length
   if (totalCount === 0) return
 
-  const defaultConcurrency = Math.min(Math.max(os.cpus().length - 1, 1), 16)
-  const concurrency = Math.min(options.concurrency ?? defaultConcurrency, totalCount)
+  const concurrency = Math.min(options.concurrency ?? DEFAULT_REPLAY_CONCURRENCY, totalCount)
   const maxPendingResults = Math.max(concurrency, options.maxPendingResults ?? concurrency * 4)
 
   const workerScript = resolveWorkerScriptPath()

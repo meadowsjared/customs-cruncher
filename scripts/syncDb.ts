@@ -2,7 +2,7 @@ import { spawn } from 'child_process'
 import readline from 'readline/promises'
 import dotenv from 'dotenv'
 
-dotenv.config()
+dotenv.config({ quiet: true })
 
 type SyncDirection = 'dev-to-prod' | 'prod-to-dev'
 

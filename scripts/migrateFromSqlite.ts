@@ -8,7 +8,7 @@ import { MAP_VOTE_TABLE_SCHEMA_SQL } from '../types/mapVote'
 import { PLAYERS_TABLES_SCHEMA_SQL } from '../types/player'
 import { SETTINGS_TABLE_SCHEMA_SQL } from '../types/settings'
 
-dotenv.config()
+dotenv.config({ quiet: true })
 
 // Always connect to development database (discord_bot_dev) for safety
 const devConnectionString = process.env.DATABASE_URL_DEV

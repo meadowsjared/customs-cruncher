@@ -18,7 +18,7 @@ import {
   REPLAY_DEST_DIR,
   sortReplayFilesNewestFirst,
 } from '../utils/replayFiles'
-import { processReplaysInPool } from '../utils/replayWorkerPool'
+import { DEFAULT_REPLAY_CONCURRENCY, processReplaysInPool } from '../utils/replayWorkerPool'
 
 interface ReplayRowToReparse {
   id: number
@@ -49,7 +49,7 @@ function renderProgressBar(ratio: number, width = 20): string {
 function parseArgs(): {
   targetId: number | null
   limit: number | null
-  concurrency: number | undefined
+  concurrency: number
   force: boolean
   skipOptimize: boolean
   importAll: boolean
@@ -58,7 +58,7 @@ function parseArgs(): {
   const args = process.argv.slice(2)
   let targetId: number | null = null
   let limit: number | null = null
-  let concurrency: number | undefined
+  let concurrency = DEFAULT_REPLAY_CONCURRENCY
   let force = false
   let skipOptimize = false
   let importAll = false
@@ -80,7 +80,7 @@ Options:
   :prod, --prod        Target production database (default)
   --id <id>            Reparse a specific existing replay by ID
   --limit <number>     Limit the number of replays to process per phase
-  --concurrency <n>    Number of parser worker threads (default: min(cpus - 1, 16))
+  --concurrency <n>    Number of parser worker threads (default: max(cpus - 2, 1))
   --force              Reparse existing replays even if already up to date
   --all, --import-new  Also scan disk and import all unimported replays (skips already imported)
   --new-only           Skip re-parsing existing DB rows; only import new unimported replays
@@ -263,10 +263,11 @@ function logProgress(
   totalCount: number,
   successLabel: string,
   successCount: number,
-  failedCount: number
+  failedCount: number,
+  allowComplete = true
 ) {
   const now = Date.now()
-  const isComplete = processedCount === totalCount
+  const isComplete = allowComplete && processedCount === totalCount
   const isTTY = Boolean(process.stdout.isTTY)
   const shouldLog =
     isComplete ||
@@ -316,7 +317,7 @@ const DB_UPDATE_BATCH_SIZE = 25
 async function reimportExistingReplays(options: {
   targetId: number | null
   limit: number | null
-  concurrency: number | undefined
+  concurrency: number
   force: boolean
 }): Promise<number> {
   const allRules = await getAllImportRules()
@@ -510,7 +511,7 @@ async function reimportExistingReplays(options: {
         failedCount++
       }
 
-      logProgress(tracker, processedCount, totalCount, 'Updated', updatedCount, failedCount)
+      logProgress(tracker, processedCount, totalCount, 'Updated', updatedCount, failedCount, false)
     },
   })
 
@@ -529,7 +530,7 @@ async function reimportExistingReplays(options: {
   return updatedCount
 }
 
-async function importNewReplays(limit: number | null, concurrency: number | undefined): Promise<number> {
+async function importNewReplays(limit: number | null, concurrency: number): Promise<number> {
   const allRules = await getAllImportRules()
   const scanDirs = Array.from(
     new Set([REPLAY_DEST_DIR, ...allRules.map(r => r.replayDestDir), ...collectAccountReplayDirs()])

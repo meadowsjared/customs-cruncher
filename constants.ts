@@ -9,7 +9,7 @@ import {
   ModalSubmitInteraction,
 } from 'discord.js'
 
-dotenv.config()
+dotenv.config({ quiet: true })
 
 export const botChannelName = '🫠-customs-cruncher'
 

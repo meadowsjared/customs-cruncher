@@ -28,7 +28,7 @@ import { DiscordUserNames } from '../types/player'
 import { safePing } from '../utils/announce'
 import { safeReply } from '../utils/interaction'
 
-dotenv.config()
+dotenv.config({ quiet: true })
 
 export function formatDateToMMDDYYYY(d: Date): string {
   const year = d.getFullYear()
