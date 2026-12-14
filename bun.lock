@@ -8,7 +8,7 @@
         "csv-parse": "^7.0.3",
         "discord.js": "^14.28.1",
         "dotenv": "^18.0.10",
-        "hots-parser": "^7.56.6",
+        "hots-parser": "^7.56.8",
         "postgres": "^4.3.0",
         "puppeteer": "^26.1.0",
         "puppeteer-real-browser": "^1.4.4",
@@ -565,13 +565,13 @@
 
     "help-me": ["help-me@5.0.0", "", {}, "sha512-7xgomUX6ADmcYzFik0HzAxh/73YlKR9bmFzf51CZwR+b6YtzU2m0u49hQCqV6SvlqIqsaxovfwdvbnsw3b/zpg=="],
 
-    "heroprotocol-rs": ["heroprotocol-rs@3.0.7", "", {}, "sha512-XovrmhpdHSEvv9f+c6px9bSbh60Arhgaa0sybHSO8sbgbkLtkWysyMhsHYv7OBfc0CrPLuVI80k43rMFmeuw8Q=="],
+    "heroprotocol-rs": ["heroprotocol-rs@3.0.9", "", { "os": "linux", "cpu": "x64" }, "sha512-onNIXuzouy42m+NC/ERdqufTX3S3hOUND2yoashdQbnx6bj84fdP29NpWXcGhZsei8XkJx8uL5iY8F3N96nQCg=="],
 
     "hookable": ["hookable@5.5.3", "", {}, "sha512-Yc+BQe8SvoXH1643Qez1zqLRmbA5rCL+sSmk6TVos0LWVfNIB7PGncdlId77WzLGSIB5KaWgTaNTs2lNVEI6VQ=="],
 
     "hookified": ["hookified@1.15.1", "", {}, "sha512-MvG/clsADq1GPM2KGo2nyfaWVyn9naPiXrqIe4jYjXNZQt238kWyOGrsyc/DmRAQ+Re6yeo6yX/yoNCG5KAEVg=="],
 
-    "hots-parser": ["hots-parser@7.56.6", "", { "dependencies": { "heroprotocol-rs": "^3.0.7", "pino": "^10.4.0", "pino-pretty": "^13.2.0", "xregexp": "^5.1.3" } }, "sha512-0SQIV3TtLoYkvrfbKtntHy8kjUySt/ezwykJgtFrrC8gMu7R9LuxD7dhZqIjbXrsOYcGZ65H9Pjbi09vltSDgQ=="],
+    "hots-parser": ["hots-parser@7.56.8", "", { "dependencies": { "heroprotocol-rs": "^3.0.9", "pino": "^10.4.0", "pino-pretty": "^13.2.0", "xregexp": "^5.1.3" } }, "sha512-TDc9mSy85yTK24f4U5isLR3+/tslwVrXO5jhhZtn1NS+somXcdeufuYlm33nbCvD3tS4vqohURE0qJAoDztDSQ=="],
 
     "http-proxy-agent": ["http-proxy-agent@7.0.2", "", { "dependencies": { "agent-base": "^7.1.0", "debug": "^4.3.4" } }, "sha512-T1gkAiYYDWYx3V5Bmyu7HcfcvL7mUrTWiM6yOfa3PIphViJ/gFPbvidQ+veqSOHci/PxBcDabeUNCzpOODJZig=="],
 

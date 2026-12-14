@@ -4,16 +4,29 @@ import type { HotSReplayObject, ReplayData } from '../types/replay'
 
 const require = createRequire(import.meta.url)
 
-// Polyfill Buffer.concat to allow `new Buffer.concat(...)` as called by legacy empeeku MPQ extractor
-const origConcat = Buffer.concat
-Buffer.concat = function (list: readonly Uint8Array[], totalLength?: number): Buffer<ArrayBuffer> {
-  return Buffer.from(origConcat(list, totalLength))
-}
-
 // Suppress unverified build warnings from hots-parser unless explicitly overridden
 if (!process.env.LOGLEVEL) {
   process.env.LOGLEVEL = 'error'
 }
+
+const Parser: {
+  processReplay: (
+    filePath: string,
+    options: {
+      overrideVerifiedBuild: boolean
+      shouldParse?: (meta: {
+        file: string
+        mode: number
+        players: Array<{ name: string; tag?: number; partyId?: string | null; hero?: string; team?: number; ToonHandle?: string }>
+      }) => boolean
+    }
+  ) => HotSReplayObject | null
+} = require('hots-parser')
+
+const heroprotocol: {
+  DETAILS: string
+  get: (part: string, filePath: string) => unknown
+} = require('heroprotocol-rs')
 
 type HeroProtocolDetailsPlayer = {
   m_name?: string | Buffer
@@ -60,9 +73,6 @@ export function extractPartyIdsFromBattleLobby(lobbyBuf: Buffer, battleTags: str
  */
 export function parseReplaySync(file: string): ReplayData | null {
   try {
-    const Parser: {
-      processReplay: (filePath: string, options: { overrideVerifiedBuild: boolean }) => HotSReplayObject | null
-    } = require('hots-parser')
     const replay = Parser.processReplay(file, {
       overrideVerifiedBuild: true,
     })
@@ -88,59 +98,56 @@ export function parseReplaySync(file: string): ReplayData | null {
 
     const players = Object.values(replay.players)
 
-    // Always sync authoritative hero names from DETAILS (Blizzard replay header)
-    // because hots-parser TrackerEvent 4002 often overwrites heroes with draft/ARAM pre-selection slots
-    try {
-      const heroprotocol: {
-        DETAILS: string
-        INITDATA: string
-        get: (part: string, filePath: string) => unknown
-      } = require('heroprotocol')
-      const rawDetails = heroprotocol.get(heroprotocol.DETAILS, file)
-      const details: HeroProtocolDetails | null = rawDetails && typeof rawDetails === 'object' ? rawDetails : null
-      if (details && Array.isArray(details.m_playerList)) {
-        for (const player of players) {
-          const match = details.m_playerList.find(p => {
-            const nameStr = p.m_name ? (typeof p.m_name === 'string' ? p.m_name : p.m_name.toString('utf8')) : ''
-            return nameStr === player.name
-          })
-          if (match && match.m_hero) {
-            let heroName = typeof match.m_hero === 'string' ? match.m_hero : match.m_hero.toString('utf8')
-            if (heroName === 'Lúcio') heroName = 'Lucio'
-            player.hero = heroName
+    // Sync authoritative hero names from DETAILS & partyId from battlelobby only if hots-parser didn't already populate partyId
+    const needsFallbackDetailsOrParty = players.some(p => p.partyId === undefined)
+    if (needsFallbackDetailsOrParty) {
+      try {
+        const rawDetails = heroprotocol.get(heroprotocol.DETAILS, file)
+        const details: HeroProtocolDetails | null = rawDetails && typeof rawDetails === 'object' ? rawDetails : null
+        if (details && Array.isArray(details.m_playerList)) {
+          for (const player of players) {
+            const match = details.m_playerList.find(p => {
+              const nameStr = p.m_name ? (typeof p.m_name === 'string' ? p.m_name : p.m_name.toString('utf8')) : ''
+              return nameStr === player.name
+            })
+            if (match && match.m_hero) {
+              let heroName = typeof match.m_hero === 'string' ? match.m_hero : match.m_hero.toString('utf8')
+              if (heroName === 'Lúcio') heroName = 'Lucio'
+              player.hero = heroName
+            }
           }
-        }
-        if (replay.match && Array.isArray(replay.match.heroes)) {
-          replay.match.heroes = players.map(p => p.hero).filter((h): h is string => Boolean(h))
-        }
-        if (replay.match && Array.isArray(replay.match.takedowns)) {
-          for (const td of replay.match.takedowns) {
-            const killerRef = td.victim?.killedBy || td.killer
-            if (killerRef?.player) {
-              const matchedKiller = players.find(p => p.ToonHandle === killerRef.player)
-              if (matchedKiller?.hero) {
-                killerRef.hero = matchedKiller.hero
+          if (replay.match && Array.isArray(replay.match.heroes)) {
+            replay.match.heroes = players.map(p => p.hero).filter((h): h is string => Boolean(h))
+          }
+          if (replay.match && Array.isArray(replay.match.takedowns)) {
+            for (const td of replay.match.takedowns) {
+              const killerRef = td.victim?.killedBy || td.killer
+              if (killerRef?.player) {
+                const matchedKiller = players.find(p => p.ToonHandle === killerRef.player)
+                if (matchedKiller?.hero) {
+                  killerRef.hero = matchedKiller.hero
+                }
+              }
+              if (td.victim?.killedBy && !td.killer) {
+                td.killer = td.victim.killedBy
               }
             }
-            if (td.victim?.killedBy && !td.killer) {
-              td.killer = td.victim.killedBy
-            }
           }
         }
-      }
 
-      // Extract party membership from replay.server.battlelobby (8-byte party ID preceding each BattleTag)
-      const rawLobby = heroprotocol.get('replay.server.battlelobby', file)
-      if (Buffer.isBuffer(rawLobby)) {
-        const playerTags = players.map(p => `${p.name}#${p.tag}`)
-        const partyByTag = extractPartyIdsFromBattleLobby(rawLobby, playerTags)
-        for (const player of players) {
-          const key = `${player.name}#${player.tag}`.toLowerCase()
-          player.partyId = partyByTag.get(key) ?? null
+        // Extract party membership from replay.server.battlelobby (8-byte party ID preceding each BattleTag)
+        const rawLobby = heroprotocol.get('replay.server.battlelobby', file)
+        if (Buffer.isBuffer(rawLobby)) {
+          const playerTags = players.map(p => `${p.name}#${p.tag}`)
+          const partyByTag = extractPartyIdsFromBattleLobby(rawLobby, playerTags)
+          for (const player of players) {
+            const key = `${player.name}#${player.tag}`.toLowerCase()
+            player.partyId = partyByTag.get(key) ?? null
+          }
         }
+      } catch {
+        // Ignore if details/battlelobby cannot be parsed
       }
-    } catch {
-      // Ignore if details/battlelobby cannot be parsed
     }
 
     const formatPlayerEntry = (p: { name: string; tag: number; hero?: string }) => {
