@@ -8,7 +8,7 @@
         "csv-parse": "^7.0.3",
         "discord.js": "^14.28.1",
         "dotenv": "^18.0.10",
-        "hots-parser": "^7.56.4",
+        "hots-parser": "^7.56.6",
         "postgres": "^4.3.0",
         "puppeteer": "^26.1.0",
         "puppeteer-real-browser": "^1.4.4",
@@ -523,7 +523,7 @@
 
     "extract-zip": ["extract-zip@2.0.1", "", { "dependencies": { "debug": "^4.1.1", "get-stream": "^5.1.0", "yauzl": "^2.10.0" }, "optionalDependencies": { "@types/yauzl": "^2.9.1" }, "bin": { "extract-zip": "cli.js" } }, "sha512-GDhU9ntwuKyGXdZBUgTIe+vXnWj0fppUEtMDL0+idd5Sta8TGpHssn/eusA9mrPr9qNDym6SxAYZjNvCn/9RBg=="],
 
-    "fast-copy": ["fast-copy@4.3.4", "", {}, "sha512-o+7Dj5GG97OeQdPAVAo9EQE3O8YmRqUjCg0iqk9P2xH3IXI7rQPRyanWdoqK1QIzGje1oKF+kQudEStF93atyw=="],
+    "fast-copy": ["fast-copy@4.3.5", "", {}, "sha512-4keNYP87PnJfBT+SpiiX+/sYoLxEgzLb4E57vyRW38Stig7vS7RTMllcwHqOeUwJLd/f6m0dTuAHwOhYgqEUew=="],
 
     "fast-deep-equal": ["fast-deep-equal@3.1.3", "", {}, "sha512-f3qQ9oQy9j2AhBe/H9VC91wLmKBCCU/gDOnKNAYG5hswO7BLKj09Hc5HYNz9cGI++xlpDCIgDaitVs03ATR84Q=="],
 
@@ -565,13 +565,13 @@
 
     "help-me": ["help-me@5.0.0", "", {}, "sha512-7xgomUX6ADmcYzFik0HzAxh/73YlKR9bmFzf51CZwR+b6YtzU2m0u49hQCqV6SvlqIqsaxovfwdvbnsw3b/zpg=="],
 
-    "heroprotocol-rs": ["heroprotocol-rs@3.0.6", "", {}, "sha512-CJClnf9ddZ2ik4BHCCwUBs3W7XrUDQgRsnxicGPo9fvoG/zJXiGuntsVmbT+kNwnmz+0cdShwqSdLqz6rsfB1g=="],
+    "heroprotocol-rs": ["heroprotocol-rs@3.0.7", "", {}, "sha512-XovrmhpdHSEvv9f+c6px9bSbh60Arhgaa0sybHSO8sbgbkLtkWysyMhsHYv7OBfc0CrPLuVI80k43rMFmeuw8Q=="],
 
     "hookable": ["hookable@5.5.3", "", {}, "sha512-Yc+BQe8SvoXH1643Qez1zqLRmbA5rCL+sSmk6TVos0LWVfNIB7PGncdlId77WzLGSIB5KaWgTaNTs2lNVEI6VQ=="],
 
     "hookified": ["hookified@1.15.1", "", {}, "sha512-MvG/clsADq1GPM2KGo2nyfaWVyn9naPiXrqIe4jYjXNZQt238kWyOGrsyc/DmRAQ+Re6yeo6yX/yoNCG5KAEVg=="],
 
-    "hots-parser": ["hots-parser@7.56.4", "", { "dependencies": { "heroprotocol-rs": "^3.0.6", "pino": "^10.4.0", "pino-pretty": "^13.2.0", "xregexp": "^5.1.3" } }, "sha512-INS9XzV2bw9Ccoe7vFu0XAl160XMtHmrd8T/TMd5gD44uhx5LeI/10ZYYnDS5BQ8hqRqC3CUQrujMqi+HAGQsQ=="],
+    "hots-parser": ["hots-parser@7.56.6", "", { "dependencies": { "heroprotocol-rs": "^3.0.7", "pino": "^10.4.0", "pino-pretty": "^13.2.0", "xregexp": "^5.1.3" } }, "sha512-0SQIV3TtLoYkvrfbKtntHy8kjUySt/ezwykJgtFrrC8gMu7R9LuxD7dhZqIjbXrsOYcGZ65H9Pjbi09vltSDgQ=="],
 
     "http-proxy-agent": ["http-proxy-agent@7.0.2", "", { "dependencies": { "agent-base": "^7.1.0", "debug": "^4.3.4" } }, "sha512-T1gkAiYYDWYx3V5Bmyu7HcfcvL7mUrTWiM6yOfa3PIphViJ/gFPbvidQ+veqSOHci/PxBcDabeUNCzpOODJZig=="],
 
